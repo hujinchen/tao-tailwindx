@@ -3,8 +3,6 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
 import { cssDemos } from './css/catalog'
 
 const url = ref('')

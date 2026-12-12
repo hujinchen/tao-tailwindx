@@ -1,85 +1,71 @@
-# Tao Tailwind X 开发与发布
+# Tao Tailwind X 发布流程
 
-维护者使用，本文不进入 npm 发布包。源码为 ESM，无需构建。
+使用 Node.js 22.13+，在项目根目录执行。源码直接发布，无需 build。命令中的 `<版本>` 和安装包路径需替换为实际值。
 
-## 发布前检查
+## 1. 更新版本号和更新日志
 
-使用 Node.js 22.13+，在项目根目录执行：
+- 查询已发布版本：`npm view tao-tailwindx version --registry=https://registry.npmjs.org/`。
+- 手动修改 `package.json.version`；例如兼容的 bug 修复从 `0.5.0` 升至 `0.5.1`。
+- 将 `CHANGELOG.md` 的“未发布”改为新版本和实际发布日期，例如 `## 0.5.1（2026-12-12）`，核对本次变更说明。
+
+已发布版本不能覆盖。Git 提交和标签自行处理；不要直接运行默认会创建提交及标签的 `npm version patch`。
+
+## 2. 运行检查
+
+先配置同一套 HV/HX 配套 SDK 的环境变量，以下路径相对于 SDK 的 `plugins/` 目录：
+
+| 环境变量                      | 目标                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `UNIAPPX_TEST_VITE_IMPORT`    | `uniapp-cli-vite/node_modules/vite/dist/node/index.js`                                            |
+| `UNIAPPX_TEST_VAPOR_COMPILER` | `uniapp-cli-vite/node_modules/@dcloudio/uni-cli-shared/lib/dom2/app/@vue/compiler-vapor-dom2`     |
+| `NODE_PATH`                   | `uniapp-cli-vite/node_modules` 及其 `@dcloudio/uni-cli-shared/lib/dom2/app`，用系统路径分隔符连接 |
+
+HV 用对应的 `code --locate-extension dcloud.hbuilderx-uniapp-sdk` 定位 SDK；HX 从安装目录定位，macOS 在应用包内查找。缺少 SDK 而跳过的测试不算验证通过。
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm test
 pnpm run format:check
 pnpm run test:package
 pnpm run test:package --npm
 ```
 
-Tailwind 与其 PostCSS 插件保持相同固定版本；升级时运行完整检查，并在 macOS 验证软链接目录扫描，Windows 回归不能替代该检查。
+最后两项分别验证 pnpm/npm 安装，输出示例工程和 `.tgz` 安装包路径。每次都会重建 `demo-output/tailwind-uniappx-demo/`；示例源码在 `test/demo-template/` 修改。
 
-### SDK 配置
+## 3. 安装本地包验收
 
-完整 Vite watcher 与原生 CSS 检查需要 HBuilder V（HV）或 HBuilderX（HX）的配套 SDK。设置以下环境变量后执行 `pnpm test`：
-
-| 环境变量                      | SDK 中的目标                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| `UNIAPPX_TEST_VITE_IMPORT`    | `uniapp-cli-vite/node_modules/vite/dist/node/index.js`                                            |
-| `UNIAPPX_TEST_VAPOR_COMPILER` | `uniapp-cli-vite/node_modules/@dcloudio/uni-cli-shared/lib/dom2/app/@vue/compiler-vapor-dom2`     |
-| `NODE_PATH`                   | `uniapp-cli-vite/node_modules` 与其 `@dcloudio/uni-cli-shared/lib/dom2/app`；用系统路径分隔符连接 |
-
-以上路径相对于 SDK 的 `plugins/` 目录：
-
-- HV：运行对应的 `code --locate-extension dcloud.hbuilderx-uniapp-sdk`，使用返回目录下的 `plugins/`。
-- HX：使用安装目录中的 `plugins/`；macOS 在应用包内定位。
-
-三个变量必须指向同一套 SDK。记录实测 IDE、SDK 版本与跳过项；缺少 SDK 时跳过的测试不算通过。App 使用配套 uni-app x 编译器 5.31+，启用 Vapor；完整工程编译和设备运行需另行验收。
-
-## 生成示例
-
-`pnpm run test:package` 将当前源码打包并安装到 `demo-output/tailwind-uniappx-demo/`，检查静态导入、六端样式与 `@apply`，最后打印检查结果、示例工程和本地安装包路径，并说明安装包用途及后续验证步骤。用 HV 或 HX 打开生成工程运行。
-
-每次执行都会清空并重建工程目录，示例修改请放在 `test/demo-template/`，保留平台条件并同步模板 README。`demo-output/` 不参与 Git、格式检查或 npm 发布。
-
-可通过 `UNIAPPX_RELEASE_HOST_PARENT` 修改输出父目录，工程名仍为 `tailwind-uniappx-demo`：
+在业务项目中安装上一步生成的包，并重启开发服务：
 
 ```bash
-UNIAPPX_RELEASE_HOST_PARENT="$HOME/Desktop/tao-tailwindx-demos" pnpm run test:package
+pnpm add -D /绝对路径/tao-tailwindx-<版本>.tgz
 ```
 
-Windows PowerShell 对应写法：
+验证本次改动涉及的平台、首次编译与热更新，记录 IDE/SDK 版本和未验证范围。Node 检查不能代替实际页面与设备验收；验收后若又改动源码，重新检查并打包。
 
-```powershell
-$env:UNIAPPX_RELEASE_HOST_PARENT = "$env:USERPROFILE/Desktop/tao-tailwindx-demos"
-pnpm run test:package
-```
+## 4. 登录并发布
 
-## 发布到 npm
-
-更新 `package.json` 版本与 `CHANGELOG.md`，完成检查并取得用户明确授权后发布。已发布版本不能覆盖。
-
-先确认 registry 为官方源；以下设置会保存，默认源已正确时无需重复设置：
+回到库根目录，确认 registry 为 `https://registry.npmjs.org/`，用 `npm whoami` 检查登录状态；未登录时执行 `npm login`。
 
 ```bash
 npm config get registry
-npm config set registry https://registry.npmjs.org/
-```
-
-确认输出为 `https://registry.npmjs.org/` 后登录并预检：
-
-```bash
-npm login
 npm whoami
-npm publish --dry-run
+npm publish ./demo-output/tailwind-uniappx-demo/tao-tailwindx-<版本>.tgz --access public --registry=https://registry.npmjs.org/ --dry-run
 ```
 
-`npm whoami` 返回用户名即登录成功。核对 dry-run 的包名、版本和文件列表，发布内容由 `package.json.files` 控制，再执行：
+核对预检输出的包名、版本与文件列表，再发布同一个已验收的安装包：
 
 ```bash
-npm publish --access public
-npm view tao-tailwindx@<版本> version
+npm publish ./demo-output/tailwind-uniappx-demo/tao-tailwindx-<版本>.tgz --access public --registry=https://registry.npmjs.org/
+npm view tao-tailwindx@<版本> version --registry=https://registry.npmjs.org/
+npm view tao-tailwindx dist-tags --json --registry=https://registry.npmjs.org/
 ```
 
-## 在业务项目验收
+确认版本存在且 `latest` 指向新版本。代理执行正式发布前须取得用户明确授权。
 
-发布前用生成的 tarball 验收：`pnpm add -D /绝对路径/tao-tailwindx-<版本>.tgz`。发布后改为 `pnpm add -D tao-tailwindx@<版本>`，Vite 与 CSS 按 [README.md](README.md) 通过包名接入。
+## 5. 业务项目切换正式版本
 
-Git 初始化、暂存、提交与推送由维护者自行处理。
+```bash
+pnpm add -D tao-tailwindx@<版本>
+```
+
+核对 `package.json` 和锁文件不再引用本地 `.tgz`，重启开发服务复核。

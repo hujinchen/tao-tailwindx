@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
@@ -368,6 +369,122 @@ test('real Vite HMR keeps generated .uvue style updates after Vue filters unchan
 			await server.close()
 		}
 	}, 'web')
+})
+
+test('真实 Vue HMR 在页面没有 style 时保留生成工具类的作用域', async (t) => {
+	const viteImport = process.env.UNIAPPX_TEST_VITE_IMPORT
+	if (!viteImport) {
+		t.skip('设置 UNIAPPX_TEST_VITE_IMPORT 为 HV 或 HX 对应配套 SDK 的 Vite 入口')
+		return
+	}
+	const { createServer } = await import(pathToFileURL(viteImport).href)
+	const sdkRequire = createRequire(pathToFileURL(viteImport))
+	const vuePlugin = sdkRequire('@vitejs/plugin-vue')
+	const compiler = sdkRequire('vue/compiler-sfc')
+	const { uniCssScopedPlugin, createDefaultSFCStyleBlock } = sdkRequire(
+		'@dcloudio/uni-cli-shared'
+	)
+	const previousIsolation = process.env.UNI_APP_STYLE_ISOLATION_VERSION
+	process.env.UNI_APP_STYLE_ISOLATION_VERSION = '2'
+	t.after(() => {
+		if (previousIsolation == null) delete process.env.UNI_APP_STYLE_ISOLATION_VERSION
+		else process.env.UNI_APP_STYLE_ISOLATION_VERSION = previousIsolation
+	})
+	for (const style of ['', '<style>.panel { color: red; }</style>']) {
+		await fixture(async ({ directory, entry }) => {
+			const page = join(directory, 'page.uvue')
+			const source = (size) => `<template><view class="mx-0 p-${size}" /></template>${style}`
+			await writeFile(page, source(8))
+			await writeFile(
+				entry,
+				`@import ${JSON.stringify(utilities)} source(none);\n@theme { --spacing: 1px; }\n@source './page.uvue';`
+			)
+			const server = await createServer({
+				configFile: false,
+				root: directory,
+				logLevel: 'silent',
+				resolve: { alias: { vue: sdkRequire.resolve('vue') } },
+				server: { host: '127.0.0.1', port: 0, fs: { strict: false } },
+				plugins: [
+					...uniAppXTailwind({ entry }),
+					uniCssScopedPlugin({ filter: (id) => id.endsWith('.uvue') }),
+					vuePlugin({
+						include: /\.uvue$/,
+						compiler: {
+							...compiler,
+							// 沿用 uni-app x Web 的空样式块补齐行为，不改写共享编译器。
+							parse(source, options) {
+								const result = compiler.parse(source, options)
+								if (result.descriptor.styles.length === 0)
+									result.descriptor.styles = [createDefaultSFCStyleBlock(source)]
+								return result
+							}
+						}
+					})
+				]
+			})
+			let socket
+			try {
+				await server.listen()
+				const main = await server.transformRequest('/page.uvue')
+				const styleUrl = main.code.match(/import\s+["']([^"']+type=style[^"']+)["']/)?.[1]
+				assert.ok(styleUrl, main.code)
+				const readCss = async () => {
+					const result = await server.transformRequest(styleUrl)
+					return JSON.parse(
+						result.code.match(/const __vite__css = ("(?:\\.|[^"\\])*")/)[1]
+					)
+				}
+				const initial = await readCss()
+				const scope = initial.match(/\.mx-0(\[data-v-[\w-]+\])/)
+				assert.ok(scope, initial)
+				const messages = []
+				socket = new WebSocket(
+					`ws://127.0.0.1:${server.httpServer.address().port}`,
+					'vite-hmr'
+				)
+				socket.addEventListener('message', (event) => messages.push(JSON.parse(event.data)))
+				await new Promise((resolve, reject) => {
+					socket.addEventListener('open', resolve, { once: true })
+					socket.addEventListener('error', reject, { once: true })
+				})
+				await delay(100)
+				let previousSize = 8
+				for (const size of [16, 24]) {
+					const start = messages.length
+					await writeFile(page, source(size))
+					const deadline = Date.now() + 10000
+					let updated = ''
+					while (!updated.includes(`.p-${size}`)) {
+						if (
+							messages
+								.slice(start)
+								.some(
+									(message) =>
+										message.type === 'update' &&
+										message.updates.some((update) =>
+											update.path.includes('type=style')
+										)
+								)
+						)
+							// 先请求已有样式模块，不能靠重编译整个页面来恢复作用域。
+							updated = await readCss()
+						assert.ok(Date.now() < deadline, JSON.stringify(messages.slice(start)))
+						await delay(25)
+					}
+					assert.ok(updated.includes(`.mx-0${scope[1]}`), updated)
+					assert.ok(updated.includes(`.p-${size}${scope[1]}`), updated)
+					assert.doesNotMatch(updated, /\.mx-0\s*\{/)
+					assert.doesNotMatch(updated, new RegExp(`\\.p-${previousSize}\\b`))
+					if (style) assert.ok(updated.includes(`.panel${scope[1]}`), updated)
+					previousSize = size
+				}
+			} finally {
+				socket?.close()
+				await server.close()
+			}
+		}, 'web')
+	}
 })
 
 test('真实 Vite 的共享脚本 HMR 同时更新两个 SFC 的局部样式', async (t) => {

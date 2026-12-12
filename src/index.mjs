@@ -285,6 +285,23 @@ export function uniAppXTailwind(options = {}) {
 				}
 				// 先完成候选扫描，再让 Vite 生成页面 style 更新，避免热更新拿到上一轮候选。
 				if (config.componentLocalStyles) await compileEntry(config)
+				if (
+					isWebPlatform &&
+					config.componentLocalStyles &&
+					context.file.endsWith('.uvue')
+				) {
+					// Vue HMR 会重新解析原始 SFC；同步注入样式块，保留首次编译的 scoped 信息。
+					const read = context.read
+					context.read = async () =>
+						transformLocalStyles(
+							await read(),
+							context.file,
+							config.localStyles?.aliasesByFile ?? new Map(),
+							true,
+							config.localStyles?.compiledRules,
+							config.conditionContext
+						)
+				}
 				debugLog(
 					config,
 					`HMR action: invalidated local styles=${localStyleModules.length}; App styles=${appStyleModules.length}`

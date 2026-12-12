@@ -67,7 +67,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
 import { cssDemos } from './css/catalog'
 
 const query = ref('')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import fsPromises from 'node:fs/promises'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1069,7 +1069,7 @@ test('自定义 dark 选择器完整局部化，不把条件选择器 dark 当�
 })
 
 async function createFixture(t, options = {}) {
-	const directory = await mkdtemp(join(tmpdir(), 'tailwind-local-styles-'))
+	const directory = await realpath(await mkdtemp(join(tmpdir(), 'tailwind-local-styles-')))
 	t.after(() => rm(directory, { recursive: true, force: true }))
 	const entry = join(directory, 'tailwind.css')
 	const app = join(directory, 'App.uvue')
