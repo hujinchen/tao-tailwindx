@@ -1204,7 +1204,7 @@ async function compileEntryFresh(config, checkedSources) {
 					(candidate) => !styles.globalCandidates.has(candidate)
 				)
 			)
-		: styles.applyOnlyCandidates
+		: styles.unusedCandidates
 	const localStyles = config.componentLocalStyles
 		? { ...styles, compiledRules }
 		: { aliasesByFile: new Map() }

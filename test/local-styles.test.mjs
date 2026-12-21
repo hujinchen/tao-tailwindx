@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import postcss from 'postcss'
 import { uniAppXTailwind } from '../src/index.mjs'
+import { tokenizeScript } from '../src/class-values.mjs'
 import { collectScriptImports } from '../src/script-imports.mjs'
 import { createConditionContext, filterConditions } from '../src/conditions.mjs'
 import {
@@ -75,7 +76,7 @@ import './disabled'
 <script src="./native.ts"></script>
 <!-- #endif -->`
 	const filtered = filterConditions(source, context)
-	assert.deepEqual([...collectScriptImports(filtered)], ['./enabled'])
+	assert.deepEqual([...collectScriptImports(tokenizeScript(filtered))], ['./enabled'])
 	assert.ok(filtered.includes('const example = `// #ifdef APP'))
 	assert.ok(!filtered.includes('native.ts'))
 	assert.equal('APP_IOS' in createConditionContext('app-android'), false)
@@ -322,7 +323,7 @@ test('当前平台有效的顶层 style 统一决定 apply 收集、完整注入
 			postcss.root(),
 			{ appFile: fixture.app, conditionContext: context }
 		)
-		assert.deepEqual([...local.applyOnlyCandidates], ['p-16'])
+		assert.deepEqual([...local.unusedCandidates], ['p-16'])
 		assert.equal(getLocalStyleTargetIndex(source, platform === 'web', context), 1)
 		const plugins = getPlugins(fixture.entry, {}, platform)
 		const result = await plugins.classes.transform(source, fixture.page)
@@ -372,6 +373,57 @@ test('自闭合及空 style 的完整转换与 HMR 索引保持一致', async (t
 	}
 })
 
+test('脚本逻辑取反不生成工具类，局部和全局模式均保留真实类名', async (t) => {
+	const page = `<template><view class="p-4 !flex" /></template>
+<script setup lang="ts">
+import './shared'
+const cached = action != 'reset' && !filter && !formatter
+const visible = !flex && !relative
+const classes = '!relative'
+</script>`
+	const fixture = await createFixture(t, { page, inline: '@source inline("!absolute");' })
+	await writeFile(
+		join(fixture.directory, 'shared.ts'),
+		'export const active = !hidden && !absolute'
+	)
+	for (const platform of ['web', 'app-android', 'mp-weixin']) {
+		for (const componentLocalStyles of [true, false]) {
+			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
+			const { css } = await compileApp(plugins.app, fixture.app, fixture.directory)
+			const output = await plugins.classes.transform(page, fixture.page)
+			const styles = componentLocalStyles ? output.code : css
+			assert.doesNotMatch(css + output.code, /\.-(?:filter|hidden)\s*\{/)
+			assert.match(styles, /\.-flex\s*\{/)
+			assert.match(styles, /\.-relative\s*\{/)
+			assert.match(css, /\.-absolute\s*\{/)
+			if (componentLocalStyles) assert.doesNotMatch(output.code, /\.-absolute\s*\{/)
+		}
+	}
+})
+
+test('脚本取反与真实 filter 类共存时保留滤镜声明，显式排除仅作用于对应类', async (t) => {
+	const page = `<template><view class="filter !filter filter! filter-none filter-[blur(3px)] blur-sm" /></template>
+<script setup lang="ts">const disabled = !filter</script>`
+	for (const inline of ['', '@source not inline("filter");']) {
+		const fixture = await createFixture(t, { page, inline })
+		for (const platform of ['web', 'app-android', 'mp-weixin']) {
+			const plugins = getPlugins(fixture.entry, {}, platform)
+			const output = await plugins.classes.transform(page, fixture.page)
+			const css = output.code.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1]
+			const filters = new Map()
+			postcss.parse(css).walkDecls('filter', (decl) => {
+				filters.set(decl.parent.selector, decl)
+			})
+			assert.equal(filters.has('.filter'), !inline)
+			assert.ok(filters.get('.-filter').important)
+			assert.ok(filters.get('.filter-important').important)
+			assert.equal(filters.get('.filter-none').value, 'none')
+			assert.equal(filters.get('.filter-blur-3px').value, 'blur(3px)')
+			assert.match(filters.get('.blur-sm').value, /var\(--tw-blur/)
+		}
+	}
+})
+
 test('仅真实 @apply 参与独占候选裁剪，支持无末尾分号', async (t) => {
 	const fixture = await createFixture(t, {
 		page: `<template><view /></template>
@@ -383,7 +435,7 @@ test('仅真实 @apply 参与独占候选裁剪，支持无末尾分号', async 
 		postcss.root(),
 		{ appFile: fixture.app, componentLocalStyles: false }
 	)
-	assert.deepEqual([...result.applyOnlyCandidates], ['p-8'])
+	assert.deepEqual([...result.unusedCandidates], ['p-8'])
 })
 
 test('源码记录缓存命中时复用结果，签名变化后更新候选', async (t) => {
@@ -415,7 +467,8 @@ test('源码记录缓存命中时复用结果，签名变化后更新候选', as
 })
 
 test('脚本依赖识别运行时 import/re-export，跳过类型、注释、字符串和正则', () => {
-	const imports = collectScriptImports(`
+	const imports = collectScriptImports(
+		tokenizeScript(`
 		import type { A } from './types-a'
 		import { type B, type C } from './types-b'
 		export type { D } from './types-c'
@@ -429,6 +482,7 @@ test('脚本依赖识别运行时 import/re-export，跳过类型、注释、字
 		const pattern = /import('ghost')/
 		// import './comment'
 	`)
+	)
 	assert.deepEqual([...imports], ['./mixed', './default', './barrel', './side-effect', './lazy'])
 })
 

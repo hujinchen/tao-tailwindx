@@ -1,8 +1,5 @@
-import { tokenizeScript } from './class-values.mjs'
-
 /** 仅收集运行时模块边，不执行脚本，也不根据 class 值推断消费者。 */
-export function collectScriptImports(source) {
-	const tokens = tokenizeScript(source)
+export function collectScriptImports(tokens) {
 	const imports = new Set()
 	for (let i = 0; i < tokens.length; i++) {
 		const token = tokens[i]

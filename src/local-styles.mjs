@@ -5,7 +5,7 @@ import scssParser from 'postcss-scss'
 import { toSafeClassName } from './class-name.mjs'
 import { collectScriptImports } from './script-imports.mjs'
 import { filterConditions } from './conditions.mjs'
-import { decodeClassAttributeValues } from './class-values.mjs'
+import { decodeClassAttributeValues, tokenizeScript } from './class-values.mjs'
 import { scanSfc } from './sfc.mjs'
 
 const require = createRequire(import.meta.url)
@@ -28,45 +28,57 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 	const source =
 		conditionContext == null ? content : filterConditions(content, conditionContext, file)
 	const blocks = isSfc ? scanSfc(source) : []
-	const applyCandidates = new Set()
+	const candidates = new Map()
+	const imports = new Set()
+	const nonClassCandidates = new Set()
+	const scan = (value) => scanner.getCandidatesWithPositions({ file, extension, content: value })
+	// 复用 import 分析的词法结果，按位置区分逻辑取反和字符串中的同名工具类。
+	function scanScript(script) {
+		const tokens = tokenizeScript(script)
+		for (const value of collectScriptImports(tokens)) imports.add(value)
+		const negations = new Set()
+		for (const token of tokens)
+			if (token.kind === 'token' && token.value === '!') negations.add(token.start)
+		for (const { candidate, position } of scan(script)) {
+			if (negations.has(position)) nonClassCandidates.add(candidate)
+			else candidates.set(candidate, toSafeClassName(candidate))
+		}
+	}
+	const isScript = scriptExtensions.includes('.' + extension)
+	if (isScript) scanScript(source)
 	let scanContent = ''
 	let cursor = 0
-	for (const style of blocks.filter((block) => block.name === 'style')) {
-		scanContent += source.slice(cursor, style.start)
-		cursor = style.end
-		const css = source.slice(style.contentStart, style.contentEnd)
-		if (!css.includes('@apply')) continue
-		scssParser.parse(css, { from: file }).walkAtRules('apply', (node) => {
-			for (const candidate of node.params.trim().split(/\s+/)) applyCandidates.add(candidate)
-		})
-	}
-	scanContent += source.slice(cursor)
-	const decoded = isSfc ? decodeClassAttributeValues(scanContent, customAttributes) : scanContent
-	const scan = (value) =>
-		scanner
-			.getCandidatesWithPositions({ file, extension, content: value })
-			.map(({ candidate }) => candidate)
-	const candidates = new Map(
-		scan(decoded).map((candidate) => [candidate, toSafeClassName(candidate)])
-	)
-	const encodedCandidates = new Set()
-	if (decoded !== scanContent) {
-		const original = new Set(scan(scanContent))
-		for (const candidate of candidates.keys())
-			if (!original.has(candidate)) encodedCandidates.add(candidate)
-	}
-	const imports = new Set()
-	if (isSfc) {
-		for (const block of blocks.filter((block) => block.name === 'script')) {
+	for (const block of blocks) {
+		if (block.name === 'script') {
 			const external = block.attributes.match(/\bsrc\s*=\s*(['"])(.*?)\1/i)
 			if (external) imports.add(external[2])
-			for (const value of collectScriptImports(
-				source.slice(block.contentStart, block.contentEnd)
-			))
-				imports.add(value)
+			scanScript(source.slice(block.contentStart, block.contentEnd))
+			scanContent += source.slice(cursor, block.contentStart)
+			cursor = block.contentEnd
+			continue
 		}
-	} else {
-		for (const value of collectScriptImports(source)) imports.add(value)
+		if (block.name !== 'style') continue
+		scanContent += source.slice(cursor, block.start)
+		cursor = block.end
+		const css = source.slice(block.contentStart, block.contentEnd)
+		if (!css.includes('@apply')) continue
+		scssParser.parse(css, { from: file }).walkAtRules('apply', (node) => {
+			for (const candidate of node.params.trim().split(/\s+/))
+				nonClassCandidates.add(candidate)
+		})
+	}
+	if (!isScript) scanContent += source.slice(cursor)
+	const decoded = isSfc ? decodeClassAttributeValues(scanContent, customAttributes) : scanContent
+	const encodedCandidates = new Set()
+	if (scanContent) {
+		const original =
+			decoded === scanContent
+				? null
+				: new Set(scan(scanContent).map(({ candidate }) => candidate))
+		for (const { candidate } of scan(decoded)) {
+			candidates.set(candidate, toSafeClassName(candidate))
+			if (original && !original.has(candidate)) encodedCandidates.add(candidate)
+		}
 	}
 	return {
 		file,
@@ -75,7 +87,7 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 		isSfc,
 		candidates,
 		encodedCandidates,
-		applyCandidates,
+		nonClassCandidates,
 		imports,
 		dependencies: null
 	}
@@ -138,7 +150,7 @@ export async function collectSourceCache(
 			const unchanged =
 				record === cached ||
 				(cached != null &&
-					['candidates', 'encodedCandidates', 'applyCandidates', 'imports'].every(
+					['candidates', 'encodedCandidates', 'nonClassCandidates', 'imports'].every(
 						(name) =>
 							cached[name].size === record[name].size &&
 							[...record[name].keys()].every((value) => cached[name].has(value))
@@ -186,11 +198,11 @@ export async function collectLocalStyles(
 		customAttributes
 	})
 	const candidatesByFile = new Map()
-	const applyCandidates = new Set()
+	const nonClassCandidates = new Set()
 	const usedCandidates = new Set()
 	for (const [key, record] of records) {
-		for (const candidate of record.applyCandidates) {
-			if (generatedNames.has(toSafeClassName(candidate))) applyCandidates.add(candidate)
+		for (const candidate of record.nonClassCandidates) {
+			if (generatedNames.has(toSafeClassName(candidate))) nonClassCandidates.add(candidate)
 		}
 		const candidates = new Set()
 		for (const [candidate, alias] of record.candidates) {
@@ -292,8 +304,8 @@ export async function collectLocalStyles(
 			)
 		)
 	}
-	const applyOnlyCandidates = new Set(
-		[...applyCandidates].filter(
+	const unusedCandidates = new Set(
+		[...nonClassCandidates].filter(
 			(candidate) => !usedCandidates.has(candidate) && !globalCandidates.has(candidate)
 		)
 	)
@@ -303,7 +315,7 @@ export async function collectLocalStyles(
 	return {
 		aliasesByFile,
 		globalCandidates,
-		applyOnlyCandidates,
+		unusedCandidates,
 		ownersByFile,
 		unownedFiles,
 		sourceCache: { records, resolveImport }
