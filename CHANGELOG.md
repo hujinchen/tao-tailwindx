@@ -4,6 +4,7 @@
 
 ### 修复
 
+- 修复 App 端 Tailwind 过渡工具类和 `@apply` 在 HV 5.41 触发的嵌套 `var()` 警告。编译时展开静态主题默认值，保留 `duration-*` 和 `ease-*` 的覆盖能力。
 - 修复 App 端 Tailwind 阴影工具类在 HV 5.41 触发的多层 `box-shadow` 警告。`shadow` 和 `shadow-*` 保留第一层，单独使用 `ring` 时只引用当前规则声明的阴影层。Web 和小程序保持原有输出。
 
 ## 0.5.2（2026-12-21）

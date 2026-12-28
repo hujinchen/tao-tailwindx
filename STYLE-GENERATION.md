@@ -76,6 +76,7 @@ App.uvue → app-classes.ts → 全局样式
 - 只裁剪有 Tailwind 来源的工具类，手写公共 CSS 即使选择器同名也会保留。
 - 局部工具类复用入口编译片段，保留声明、`!important` 和目标端允许的媒体条件。
 - 主题变量、RGB 通道和动画关键帧等基础依赖可能保留在公共输出中，供局部工具类使用。
+- App 端会将 Tailwind 过渡工具类及其 `@apply` 中的静态默认值展开为单层回退，例如 `transition-duration: var(--tw-duration, 150ms)`。可通过 `@theme` 设置默认时长和缓动函数。编译后修改 `--default-transition-*` 不会影响已展开的值，运行时可用 `--tw-duration` 和 `--tw-ease` 覆盖。依赖 `var()` 或 `env()` 的动态默认值保留原样。
 
 ## 去重与样式隔离
 

@@ -135,6 +135,67 @@ test('App 入口与 @apply 保留变量计算，只折叠已落到具体属性�
 	}
 })
 
+test('App 入口与 @apply 只展开过渡的静态主题回退，保留外层覆盖', async (t) => {
+	const previous = process.env.UNI_PLATFORM
+	t.after(() => {
+		if (previous == null) delete process.env.UNI_PLATFORM
+		else process.env.UNI_PLATFORM = previous
+	})
+	const manual = 'transition-duration: var(--tw-duration, var(--default-transition-duration))'
+	for (const [theme, duration, ease] of [
+		['', '150ms', 'cubic-bezier(0.4, 0, 0.2, 1)'],
+		[
+			'--default-transition-duration: 280ms; --default-transition-timing-function: linear;',
+			'280ms',
+			'linear'
+		],
+		['--default-transition-duration: var(--speed);', null, 'cubic-bezier(0.4, 0, 0.2, 1)']
+	]) {
+		const entry = await defaultThemeEntry(t)
+		await fsPromises.appendFile(
+			entry,
+			`
+@theme { ${theme} }
+@source inline("transition-opacity");
+.manual { ${manual}; }`
+		)
+		const id = entry.replace('tailwind.css', 'App.uvue') + '?vue&type=style&lang.css'
+		for (const platform of ['app-android', 'web', 'mp-weixin']) {
+			process.env.UNI_PLATFORM = platform
+			const plugins = uniAppXTailwind({ entry })
+			const app = plugins.find((item) => item.name === 'uniappx-tailwind-app-style')
+			const apply = plugins.find((item) => item.name === 'uniappx-tailwind-apply-fallback')
+			const compiled = await app.transform("@import './tailwind.css';", id)
+			const applied = await apply.transform(
+				`.applied { @apply transition-opacity; } .manual { ${manual}; }`,
+				id
+			)
+			for (const { code } of [compiled, applied]) {
+				const root = postcss.parse(code)
+				const rule = root.nodes.find((node) =>
+					['.transition-opacity', '.applied'].includes(node.selector)
+				)
+				const values = Object.fromEntries(rule.nodes.map((node) => [node.prop, node.value]))
+				if (platform === 'app-android' && duration)
+					assert.equal(values['transition-duration'], `var(--tw-duration, ${duration})`)
+				else
+					assert.match(
+						values['transition-duration'],
+						/var\(--default-transition-duration/
+					)
+				if (platform === 'app-android')
+					assert.equal(values['transition-timing-function'], `var(--tw-ease, ${ease})`)
+				else
+					assert.match(
+						values['transition-timing-function'],
+						/var\(--default-transition-timing-function/
+					)
+				assert.ok(code.includes(manual))
+			}
+		}
+	}
+})
+
 test('四种 Tailwind 动画在 App 内联静态主题并修正单位变换，Web 保留原值', async () => {
 	const directory = await mkdtemp(join(temporaryParent, 'tailwind-animation-'))
 	const previousPlatform = process.env.UNI_PLATFORM

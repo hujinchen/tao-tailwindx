@@ -749,24 +749,33 @@ async function normalizeTailwindAnimations(root, config) {
 	root.walkDecls('animation', (node) => {
 		const match = node.value.match(/^var\((--animate-[\w-]+)(?:,\s*([\s\S]*))?\)$/)
 		if (match && hasSource(node, ['tailwind', 'apply', 'utility']))
-			declarations.push([node, match[1], match[2]])
+			declarations.push({ node, name: match[1], fallback: match[2] })
+	})
+	root.walkDecls(/^transition-(duration|timing-function)$/, (node) => {
+		const match = node.value.match(
+			/^var\((--tw-duration|--tw-ease),\s*var\((--default-transition-(?:duration|timing-function))(?:,\s*(.+))?\)\)$/
+		)
+		if (match && hasSource(node, ['tailwind', 'apply', 'utility'])) {
+			const [, outer, name, fallback] = match
+			declarations.push({ node, name, fallback, outer })
+		}
 	})
 	if (declarations.length === 0) return root
 	const values = new Map()
 	const collect = (theme) => {
-		theme.walkDecls(/^--animate-/, (node) => {
+		theme.walkDecls(/^--(?:animate-|default-transition-)/, (node) => {
 			if (hasSource(node, ['theme'])) values.set(node.prop, node.value)
 		})
 	}
 	collect(root)
-	// @reference 不输出主题变量；仅动画 @apply 按需取回 Tailwind 的最终主题值。
-	if (config.entry && declarations.some(([, name]) => !values.has(name))) {
+	// @reference 不输出主题变量，按需取回动画与过渡的最终主题值。
+	if (config.entry && declarations.some(({ name }) => !values.has(name))) {
 		const expanded = await getExpandedEntry(config)
 		const input = expanded.source.clone()
 		input.append(
 			postcss.rule({
 				selector: '.__tailwind_animation_theme__',
-				nodes: [...new Set(declarations.map(([, name]) => name))].map((name) =>
+				nodes: [...new Set(declarations.map(({ name }) => name))].map((name) =>
 					postcss.decl({ prop: 'animation', value: `var(${name})` })
 				)
 			})
@@ -776,7 +785,7 @@ async function normalizeTailwindAnimations(root, config) {
 		})
 		collect(theme.root)
 	}
-	for (const [node, name, fallback] of declarations) {
+	for (const { node, name, fallback, outer } of declarations) {
 		const value = values.get(name)
 		// 当前基座不能拆解变量简写；动态值及非主题 fallback 不递归求值。
 		if (
@@ -784,7 +793,7 @@ async function normalizeTailwindAnimations(root, config) {
 			!/\b(?:var|env)\(/i.test(value) &&
 			(fallback == null || fallback.trim() === value.trim())
 		)
-			node.value = value
+			node.value = outer ? `var(${outer}, ${value})` : value
 	}
 	return root
 }
