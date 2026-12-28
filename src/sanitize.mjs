@@ -80,6 +80,7 @@ export function sanitize(css, options = {}, from = undefined) {
 		removeKeyframes: options.removeKeyframes ?? false,
 		removeAnimations: options.removeAnimations ?? false,
 		nativeCss: options.nativeCss ?? true,
+		singleShadow: options.conditionContext?.APP ?? true,
 		colorVariablePatterns: options.colorVariables ?? [],
 		preserveMedia: options.preserveMedia ?? false,
 		allowEscapedSelectors: options.allowEscapedSelectors ?? false,
@@ -210,6 +211,8 @@ function sanitizeNestedDeclarations(container, config, preserveValues = false) {
 			(node) => node.type === 'decl' && node.prop === '--tw-shadow'
 		)
 		if (shadow?.type === 'decl') {
+			// App 只渲染第一层，按顶层逗号拆分，保留颜色函数和变量回退。
+			if (config.singleShadow) shadow.value = postcss.list.comma(shadow.value)[0]
 			let hasBoxShadow = false
 			for (const node of container.nodes ?? []) {
 				if (node.type === 'decl' && node.prop === 'box-shadow') {
@@ -219,6 +222,24 @@ function sanitizeNestedDeclarations(container, config, preserveValues = false) {
 			}
 			if (!hasBoxShadow) {
 				container.append({ prop: 'box-shadow', value: shadow.value })
+			}
+		} else if (config.singleShadow) {
+			// ring 没有 --tw-shadow，只保留当前规则实际声明的阴影层。
+			for (const node of container.nodes ?? []) {
+				if (
+					node.type !== 'decl' ||
+					node.prop !== 'box-shadow' ||
+					!node.value.includes('--tw-ring-shadow')
+				)
+					continue
+				const layer = postcss.list
+					.comma(node.value)
+					.find((value) =>
+						container.nodes.some(
+							(decl) => decl.type === 'decl' && value === `var(${decl.prop})`
+						)
+					)
+				if (layer) node.value = layer
 			}
 		}
 	}

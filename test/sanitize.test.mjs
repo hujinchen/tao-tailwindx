@@ -198,6 +198,26 @@ test('App 阴影工具类解析本地 Tailwind 阴影变量', () => {
 	assert.match(initialized, /box-shadow:\s*0 4px 6px -1px rgba\(0,0,0,0\.1\)/)
 })
 
+test('App 阴影只取首层，ring 选取自身变量，Web 和小程序保留多层', () => {
+	const first = '0 1px 3px 0 rgba(0,0,0,0.1)'
+	const layers = first + ', 0 1px 2px -1px #000'
+	const chain = 'var(--tw-inset-shadow), var(--tw-ring-shadow), var(--tw-shadow)'
+	const css = `.shadow { --tw-shadow: ${layers}; box-shadow: ${chain}; }
+		.ring { --tw-ring-shadow: 0 0 0 1px red; box-shadow: ${chain}; }
+		.custom { box-shadow: ${layers}; }`
+	const app = sanitize(css, { conditionContext: { APP: true } })
+	assert.deepEqual(
+		app.first.nodes.map((node) => node.value),
+		[first, first]
+	)
+	assert.equal(app.nodes[1].last.value, 'var(--tw-ring-shadow)')
+	assert.equal(app.last.last.value, layers)
+	assert.equal(sanitize(css, { nativeCss: false }).toString(), css)
+	const mp = sanitize(css, { conditionContext: { APP: false } })
+	assert.equal(mp.first.last.value, layers)
+	assert.equal(mp.nodes[1].last.value, chain)
+})
+
 test('关键帧保留 from、to、百分比选择器及关键帧样式', () => {
 	const css = '@keyframes fade { from { opacity: 0; } 50%, to { opacity: 1; } }'
 	assert.equal(sanitize(css).toString(), css)
