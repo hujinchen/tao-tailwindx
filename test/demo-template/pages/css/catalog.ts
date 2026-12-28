@@ -1270,7 +1270,7 @@ export const cssDemos: CssDemo[] = [
 		kind: 'shadow',
 		category: '背景与效果',
 		description:
-			'命名尺寸、任意值和变量阴影；颜色、/透明度、inset 与 ring 组合目前只在 Web 演示。预览使用不透明底色，避免 iOS 透明背景差异。',
+			'下方列出 Tailwind 原始值。多层外阴影在 App 上只显示第一层。阴影颜色、透明度及 inset、ring 组合仅在 Web 演示。预览使用不透明底色，避免 iOS 透明背景差异。',
 		support:
 			'Web / Android / iOS / HarmonyOS；HarmonyOS 不支持 inset 和扩散半径；App 尚未适配部分 Tailwind 阴影组合',
 		cases: [
@@ -2867,7 +2867,7 @@ export const cssDemos: CssDemo[] = [
 		kind: 'transition',
 		category: '变换与动效',
 		description:
-			'点击切换时同步改变尺寸、边距、颜色、边框、透明度与变换；只有指定属性会平滑过渡。',
+			'点击切换，观察哪些属性平滑变化。App 编译时会展开静态默认时长和缓动曲线，仍可用 duration-* 和 ease-* 覆盖。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			// #ifdef WEB

@@ -59,7 +59,18 @@
 | Android / iOS / 微信小程序 / 支付宝小程序 |    741 |
 | HarmonyOS                                 |    735 |
 
-[盒子阴影官方说明](https://doc.dcloud.net.cn/uni-app-x/css/box-shadow.html)指出 HarmonyOS 不支持 inset 与扩散半径，因此 `shadow-sm` 到 `shadow-2xl` 不参与该端生成；Android/iOS 的任意值内阴影可生成。Tailwind 的阴影颜色、阴影 `/透明度`、`inset-shadow-*`、`ring-*` 与 `inset-ring-*` 目前依赖插件尚未完整适配的相对颜色或组合变量，只在 Web 展示。这是插件转换边界，不能据此判断 Android/iOS 不支持对应的 `box-shadow` 值。
+**盒子阴影**　示例列出 Tailwind 原始值。以 `shadow-md` 为例，Web 显示两层，App 编译时只保留第一层 `0 4px 6px -1px rgba(0,0,0,0.1)`。单独使用 `ring` 时，App 只引用当前规则声明的阴影层，未完整支持多层组合。
+
+根据[盒子阴影官方说明](https://doc.dcloud.net.cn/uni-app-x/css/box-shadow.html)，HarmonyOS 不支持 inset 与扩散半径，因此 `shadow-sm` 到 `shadow-2xl` 不参与该端生成。Android/iOS 可使用任意值内阴影。受插件对相对颜色和组合变量的支持限制，阴影颜色、阴影 `/透明度`、`inset-shadow-*`、`ring-*` 与 `inset-ring-*` 仅在 Web 演示。
+
+**指定过渡属性**　以 `transition-opacity` 为例，App 编译工具类和 `@apply` 时会读取 `@theme` 中的静态默认值。使用 Tailwind 默认主题时，生成的时长和缓动曲线如下。
+
+```css
+transition-duration: var(--tw-duration, 150ms);
+transition-timing-function: var(--tw-ease, cubic-bezier(0.4, 0, 0.2, 1));
+```
+
+可搭配 `duration-300 ease-linear` 改为 300ms 匀速过渡。运行时修改 `--default-transition-*` 不会改变已展开的值。依赖 `var()` 或 `env()` 的动态默认值会保留原样，HV 5.41 仍可能提示嵌套回退警告。Web 和小程序不做上述单层阴影和过渡回退转换。
 
 App 的 min/max 尺寸不接受百分比，默认命名字间距使用的 em 也不直接支持，相关示例仅 Web 展示。App 移除背景模糊使用 `[backdrop-filter:none]`；`backdrop-blur-none` 的空变量组合只在 Web 展示。
 
