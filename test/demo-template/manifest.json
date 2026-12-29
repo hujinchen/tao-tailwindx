@@ -7,5 +7,6 @@
 	"uni-app-x": { "styleIsolationVersion": "2", "vapor": true, "vapor-render-target": "bytecode" },
 	"app": { "defaultAppTheme": "auto" },
 	"web": { "darkmode": true },
-	"mp-weixin": { "appid": "", "darkmode": true }
+	"mp-weixin": { "appid": "", "darkmode": true },
+	"mp-alipay": { "darkmode": true }
 }

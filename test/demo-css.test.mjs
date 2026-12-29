@@ -515,21 +515,57 @@ test('App 预览条件由配套 SDK 保留为响应式分支，不会编译为�
 	assert.doesNotMatch(result.code, /createSharedDataIf\(\(\) => false/)
 })
 
-test('演示页面的 App CSS 可由 HV 或 HX 配套 SDK 编译', async (t) => {
+test('演示工程的全局主题与页面 CSS 可由 HV 或 HX 配套 SDK 编译', async (t) => {
 	const compilerPath = process.env.UNIAPPX_TEST_VAPOR_COMPILER
 	if (!compilerPath) {
 		t.skip('设置 UNIAPPX_TEST_VAPOR_COMPILER 和 NODE_PATH 为 HV 或 HX 对应的配套 SDK 路径')
 		return
 	}
-	const compiler = createRequire(import.meta.url)(compilerPath)
+	const sdkRequire = createRequire(compilerPath)
+	const compiler = sdkRequire(compilerPath)
+	const version = sdkRequire('@dcloudio/vite-plugin-uni/package.json')['uni-app'].compilerVersion
 	const previous = process.env.UNI_PLATFORM
+	const previousVersion = process.env.UNI_COMPILER_VERSION
 	t.after(() => {
 		if (previous == null) delete process.env.UNI_PLATFORM
 		else process.env.UNI_PLATFORM = previous
+		if (previousVersion == null) delete process.env.UNI_COMPILER_VERSION
+		else process.env.UNI_COMPILER_VERSION = previousVersion
 	})
+	process.env.UNI_COMPILER_VERSION = version
 	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
 		process.env.UNI_PLATFORM = platform
 		const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css', utsRenameRetry: false })
+		const app = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-app-style')
+		const globalStyle = await app.transform(
+			"@import './tailwind.css';",
+			fixture + 'App.uvue?vue&type=style&index=0&lang.css'
+		)
+		const appCss = await compiler.parseCss(globalStyle.code, {
+			platform,
+			componentType: 'app',
+			output: 'bin',
+			emitDebugJson: true
+		})
+		assert.deepEqual(appCss.messages, [], platform)
+		const pageDecls = appCss.decoded.sections.flatMap((section) =>
+			section.rules
+				.filter((rule) => rule.name === 'uni-non-public-page')
+				.flatMap((rule) => rule.declarations)
+		)
+		const brand = pageDecls.filter((decl) => decl.propertyName === '--brand')
+		if (Number.parseFloat(version) >= 5.41) {
+			assert.equal(appCss.appCSSVariables.light['--brand'], '#2563eb', platform)
+			assert.equal(appCss.appCSSVariables.dark['--brand'], '#3b82f6', platform)
+			assert.ok(appCss.appCSSVariables.light['--color-red-500'], platform)
+			assert.equal(brand.length, 0, platform)
+		} else {
+			assert.deepEqual(
+				brand.map((decl) => decl.value),
+				['#2563eb', '#3b82f6'],
+				platform
+			)
+		}
 		const classes = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-important-class')
 		const apply = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-apply-fallback')
 		for (const page of ['pages/index.uvue', 'pages/css/property.uvue']) {
@@ -575,6 +611,7 @@ test('演示页面的 App CSS 可由 HV 或 HX 配套 SDK 编译', async (t) => 
 				// 编译成功之外，核对长度、边框默认样式和颜色的原生声明，避免变量或静默丢弃掩盖问题。
 				const root = postcss.parse(applied?.code ?? style[1])
 				for (const [name, property, value, nativeId] of [
+					['h-full', 'height', '100%', 'Height'],
 					['text-sm', 'font-size', '14px', 'FontSize'],
 					['text-lg', 'font-size', '18px', 'FontSize'],
 					['rounded-lg', 'border-radius', '8px', 'BorderTopLeftRadius'],

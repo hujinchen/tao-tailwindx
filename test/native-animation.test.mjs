@@ -55,6 +55,7 @@ test(
 					const { code } = output
 					const result = await compiler.parseCss(code, {
 						platform,
+						componentType: output === local ? 'page' : 'app',
 						output: 'bin',
 						emitDebugJson: true
 					})

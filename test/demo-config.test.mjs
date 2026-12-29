@@ -7,7 +7,16 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import postcss from 'postcss'
 
-test('示例 ESM 配置与 Web page 主题经过 HV 或 HX 配套 SDK 完整样式管线', async (t) => {
+test('示例在 Web、微信和支付宝小程序开启深色模式，App 跟随系统', async () => {
+	const manifest = JSON.parse(
+		await readFile(new URL('./demo-template/manifest.json', import.meta.url), 'utf8')
+	)
+	for (const platform of ['web', 'mp-weixin', 'mp-alipay'])
+		assert.equal(manifest[platform]?.darkmode, true, platform)
+	assert.equal(manifest.app.defaultAppTheme, 'auto')
+})
+
+test('示例 ESM 配置与 Web 全局主题经过 HV 或 HX 配套 SDK 完整样式管线', async (t) => {
 	const vitePath = process.env.UNIAPPX_TEST_VITE_IMPORT
 	if (!vitePath) {
 		t.skip('设置 UNIAPPX_TEST_VITE_IMPORT 为 HV 或 HX 对应配套 SDK 的 Vite 入口')
@@ -26,10 +35,13 @@ test('示例 ESM 配置与 Web page 主题经过 HV 或 HX 配套 SDK 完整样�
 	await writeFile(join(directory, 'package.json'), '{"type":"module"}')
 	const sdkRequire = createRequire(pathToFileURL(vitePath))
 	const sdkDirectory = resolve(dirname(sdkRequire.resolve('vite/package.json')), '../..')
+	const version = sdkRequire('@dcloudio/vite-plugin-uni/package.json')['uni-app'].compilerVersion
 	Object.assign(process.env, {
 		UNI_PLATFORM: 'h5',
 		UNI_UTS_PLATFORM: 'web',
 		UNI_APP_X: 'true',
+		UNI_APP_X_DOM2: 'true',
+		UNI_COMPILER_VERSION: version,
 		UNI_PROJECT_TYPE: 'hbuilder',
 		HX_APP_ROOT: resolve(sdkDirectory, '../..'),
 		UNI_CLI_CONTEXT: sdkDirectory,
@@ -94,7 +106,7 @@ test('示例 ESM 配置与 Web page 主题经过 HV 或 HX 配套 SDK 完整样�
 	assert.ok(styleUrl, app.code)
 	const style = await server.transformRequest(styleUrl)
 	const css = JSON.parse(style.code.match(/const __vite__css = ("(?:\\.|[^"\\])*")/)?.[1])
-	assert.doesNotMatch(css, /:root|:global|\bpage\s*\{/)
+	assert.doesNotMatch(css, /:global|\bpage\s*\{/)
 	// 与清洗前的真实 SDK 产物对照，确保保留作用域与深色媒体查询的位置。
 	const themeRules = (source) => {
 		const rules = []
@@ -107,6 +119,21 @@ test('示例 ESM 配置与 Web page 主题经过 HV 或 HX 配套 SDK 完整样�
 	assert.ok(frameworkCss)
 	const rules = themeRules(css)
 	assert.deepEqual(rules, themeRules(frameworkCss))
+	if (Number.parseFloat(version) >= 5.41) {
+		// Web Vapor 将 App 的作用域写到 html，:root 必须匹配同一作用域。
+		const html = await server.transformIndexHtml(
+			'/',
+			await readFile(join(directory, 'index.html'), 'utf8')
+		)
+		const scope = html.match(/<html\b[^>]*\b(data-v-[\w-]+)/)?.[1]
+		assert.ok(scope)
+		assert.deepEqual(rules, [
+			[`[${scope}]:root`, '#172033', null],
+			[`[${scope}]:root`, '#edf2fa', '(prefers-color-scheme: dark)']
+		])
+		return
+	}
+	assert.doesNotMatch(css, /:root/)
 	for (const tag of ['uni-page-body', 'body']) {
 		assert.ok(
 			rules.some(

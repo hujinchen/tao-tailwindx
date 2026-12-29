@@ -319,10 +319,18 @@ test('保留纯类名规则并限定根变量作用域', () => {
 	assert.doesNotMatch(output, /parent|button:hover/)
 })
 
-test('将根变量作用域限定到 uni-app x 页面选择器', () => {
+test('未知编译器版本将根变量回退到页面选择器', () => {
 	const output = sanitize(':root { --color-brand: red; }').toString()
 
 	assert.match(output, /page\s*\{[^}]*--color-brand:\s*red/)
+})
+
+test('5.41 保留应用变量和页面覆盖，严格模式仍过滤 Web 宿主和复杂选择器', () => {
+	const css = ':root { --brand: red; } page { --brand: blue; }'
+	const output = sanitize(css + ' body, uni-page-body, :root .child { color: red; }', {
+		conditionContext: { UNIVERSION: 5.41 }
+	})
+	assert.equal(output.toString(), css)
 })
 
 test('Web 后置清洗不把已编译的标准根选择器改回 page', () => {

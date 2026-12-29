@@ -117,12 +117,12 @@ themeValues: {
 
 ```ts
 export const themeValues: Map<string, string> = new Map<string, string>([
-	['light:page:--brand', '#2563eb'],
+	['light::root:--brand', '#2563eb'],
 	['dark:.palette-green:--brand', '#3dd5b1']
 ])
 ```
 
-使用 `themeValues.get('light:page:--brand')` 读取值。导出规则：
+使用 `themeValues.get('light::root:--brand')` 读取 `:root` 下的变量。键取自源文件，即使旧版编译时回退到 `page` 也不会改变。将源文件中的变量从 `page` 迁到 `:root` 时，读取该变量的键也要从 `light:page:--brand` 改为 `light::root:--brand`。
 
 - 只读取列出的原始 CSS，不展开 `@import`，不读取清洗后的值，也不解析别名、颜色或 CSS 级联。
 - 顶层变量归 `light`；直接的 `@media (prefers-color-scheme: light/dark)` 归对应模式，保留原选择器。
@@ -148,18 +148,29 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 
 ## 平台处理与限制
 
-| 项目           | Web                | App / 小程序                                                                                      |
-| -------------- | ------------------ | ------------------------------------------------------------------------------------------------- |
-| 编译前根选择器 | `page`             | `page`                                                                                            |
-| 媒体查询       | 保留               | 小程序保留；App 仅保留明暗配色查询                                                                |
-| 原生声明与变量 | 保留浏览器原生形式 | 清理 `content`、`resize`、`@property` 和 `display: block/grid/table` 等输出，适配颜色与部分计算值 |
-| 动画           | 保留               | 保留关键帧与动画声明，按目标 SDK 和节点支持范围验收                                               |
+| 项目           | Web                               | App / 小程序                                                                                      |
+| -------------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 入口的 `:root` | 5.41+ Vapor 保留，其余转为 `page` | 5.41+ 保留，旧版转为 `page`                                                                       |
+| 媒体查询       | 保留                              | 小程序保留；App 仅保留明暗配色查询                                                                |
+| 原生声明与变量 | 保留浏览器原生形式                | 清理 `content`、`resize`、`@property` 和 `display: block/grid/table` 等输出，适配颜色与部分计算值 |
+| 动画           | 保留                              | 保留关键帧与动画声明，按目标 SDK 和节点支持范围验收                                               |
 
 `@layer` 会展开，明显非法的 `#...` 占位值会删除；合法任意值继续处理。Tailwind 优化全端关闭，避免改写已适配的声明形式。
 
-Tailwind 入口及其导入样式中的 `:root` 统一为 `page`，已有 `page` 保持不变。平台映射和样式隔离交给 uni-app x；Web 后置清洗保留框架生成的 `uni-page-body`、`body` 规则和作用域，不再强制使用 `:global(:root)`。Web 最终 CSS 不一定仍包含 `page`，以目标 SDK 的编译结果为准。
+### 全局变量与页面覆盖
 
-这会改变原先 Web `:root` 的全局作用范围。按官方隔离语义，App 中的 `page` 变量需要先作用于页面，再由子元素继承；`styleIsolation: 'isolated'` 的页面不能依赖这些变量，需在页面或组件内定义所需变量，或使用页面默认的 `app` 隔离策略。深色媒体查询中的变量同样受此限制；具体行为按目标 SDK 验收。参见 [page 选择器与 CSS 变量继承](https://doc.dcloud.net.cn/uni-app-x/css/common/style-isolation.html#page-选择器与-css-变量继承)。
+插件根据 `UNI_COMPILER_VERSION` 判断编译器版本。5.41 起，App Vapor、Web Vapor 和小程序保留 Tailwind 主题及入口导入样式中的 `:root`。旧版或无法识别版本时，插件先将 `:root` 转为 `page`，再交给框架编译。
+
+Web VDOM 继续转为 `page`。在 5.41 中，Web VDOM 会为 `:root` 添加 App 作用域，但 HTML 根元素没有对应的作用域标记，导致主题变量无法生效。
+
+最终选择器由目标 SDK 决定。5.41 的 Web Vapor 将全局变量作用到 HTML 根元素，App Vapor 提取应用级默认变量，微信和支付宝小程序将 `:root` 映射为 `page`。5.39 的支付宝小程序编译器则会将 `page` 中的变量移到 `:root`，因此在最终的 `app.acss` 中仍能看到 `:root`。
+
+- 仅在 `App.uvue` 的全局样式或其导入的 CSS 中使用 `:root`。跨端使用时只放 CSS 变量，页面或组件内的 `:root` 会被框架忽略。参见[官方 `:root` 使用限制](https://doc.dcloud.net.cn/uni-app-x/css/common/selector.html#root)。
+- 可在 `@media (prefers-color-scheme: dark)` 中覆盖默认变量。Web、微信和支付宝小程序需要在 `manifest.json` 对应平台配置中开启 `darkmode` 才能保留深色样式。
+- 已有 `page` 规则保持不变。页面可用 `page` 覆盖同名默认变量，`height`、`background-color` 等页面样式也留在 `page`。
+- 设置 `styleIsolation: 'isolated'` 的页面不能依赖 App 的 `page` 变量，包括旧版回退到 `page` 的变量。此时需在页面或组件内定义所需变量。参见 [page 选择器与 CSS 变量继承](https://doc.dcloud.net.cn/uni-app-x/css/common/style-isolation.html#page-css-variables)。
+
+### 动画
 
 App 的 Tailwind 静态主题动画会内联 `--animate-*` 值，不能再通过覆盖该变量调整动画。含 `var()` / `env()` 的动态主题动画保持引用，运行支持需单独验收；手写动画不参与该内联。
 

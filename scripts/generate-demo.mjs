@@ -109,7 +109,9 @@ if (manager === 'pnpm')
 		code: 'ENOENT'
 	})
 const { uniAppXTailwind, parseThemeValues } = await import(pathToFileURL(installedEntry))
-assert.equal(parseThemeValues('page { --brand: #2563eb; }').get('light:page:--brand'), '#2563eb')
+const theme = parseThemeValues(await readFile(join(host, 'theme.css'), 'utf8'))
+assert.equal(theme.get('light::root:--brand'), '#2563eb')
+assert.equal(theme.get('dark::root:--brand'), '#3b82f6')
 await writeFile(
 	join(host, 'tailwind.css'),
 	(await readFile(join(host, 'tailwind.css'), 'utf8')) +
@@ -120,6 +122,7 @@ await writeFile(
 	'node_modules/\nunpackage/\n.hbuilderx/\npackage-lock.json\npnpm-lock.yaml\n'
 )
 const previousPlatform = process.env.UNI_PLATFORM
+const supportsRoot = Number.parseFloat(process.env.UNI_COMPILER_VERSION) >= 5.41
 try {
 	for (const platform of [
 		'web',
@@ -137,14 +140,18 @@ try {
 			"@import './tailwind.css';",
 			join(host, 'App.uvue') + '?vue&type=style&index=0&lang.css'
 		)
-		assert.match(result.code, /--brand:\s*#2563eb/)
+		const webVdom = platform === 'web' && process.env.UNI_APP_X_DOM2 !== 'true'
+		const themeSelector = supportsRoot && !webVdom ? ':root' : 'page'
+		const generatedTheme = parseThemeValues(result.code)
+		assert.equal(generatedTheme.get(`light:${themeSelector}:--brand`), '#2563eb', platform)
+		assert.equal(generatedTheme.get(`dark:${themeSelector}:--brand`), '#3b82f6', platform)
 		assert.doesNotMatch(result.code, /\.text-lg\s*\{|\.text-brand\s*\{/)
 		assert.doesNotMatch(result.code, /@apply/)
-		assert.match(result.code, /page\s*\{/)
-		assert.doesNotMatch(result.code, /:root|:global/)
+		assert.doesNotMatch(result.code, /:host|:global/)
 		const page = join(host, 'pages/index.uvue')
 		const classes = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-important-class')
 		const local = await classes.transform(await readFile(page, 'utf8'), page)
+		assert.match(local.code, /\.h-full\s*\{\s*height:\s*100%/)
 		assert.match(local.code, /\.text-lg\s*\{/)
 		assert.match(local.code, /\.text-brand\s*\{/)
 		const apply = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-apply-fallback')

@@ -20,7 +20,7 @@ const hostFile = (file) => fileURLToPath(new URL(`./demo-template/${file}`, impo
 const temporaryParent = tmpdir()
 const require = createRequire(import.meta.url)
 
-test('各端 App 主题统一生成 page，作用域交给框架处理', async (t) => {
+test('5.41 起 Vapor 和小程序保留全局 :root，Web VDOM、旧版和未知版本回退到 page', async (t) => {
 	const entry = await defaultThemeEntry(t)
 	await writeFile(
 		entry,
@@ -30,25 +30,37 @@ test('各端 App 主题统一生成 page，作用域交给框架处理', async (
 page { --page-space: 12px; }
 @media (prefers-color-scheme: dark) { :root { --demo-ink: #edf2fa; } }`
 	)
-	const previousPlatform = process.env.UNI_PLATFORM
+	const names = ['UNI_PLATFORM', 'UNI_COMPILER_VERSION', 'UNI_APP_X_DOM2']
+	const previous = names.map((name) => process.env[name])
 	t.after(() => {
-		if (previousPlatform == null) delete process.env.UNI_PLATFORM
-		else process.env.UNI_PLATFORM = previousPlatform
+		names.forEach((name, index) => {
+			if (previous[index] == null) delete process.env[name]
+			else process.env[name] = previous[index]
+		})
 	})
-	for (const platform of [
-		'web',
-		'h5',
-		'app-android',
-		'app-ios',
-		'app-harmony',
-		'mp-weixin',
-		'mp-alipay'
+	for (const [platform, vapor, rootSelector] of [
+		['web', true, ':root'],
+		['h5', true, ':root'],
+		['web', false, 'page'],
+		['h5', false, 'page'],
+		['app-android', true, ':root'],
+		['app-ios', true, ':root'],
+		['app-harmony', true, ':root'],
+		['mp-weixin', false, ':root'],
+		['mp-alipay', false, ':root']
 	]) {
 		process.env.UNI_PLATFORM = platform
-		const app = uniAppXTailwind({ entry }).find(
-			(plugin) => plugin.name === 'uniappx-tailwind-app-style'
-		)
-		for (const scoped of ['', '&scoped=abc123']) {
+		process.env.UNI_APP_X_DOM2 = String(vapor)
+		for (const [version, selector, scoped] of [
+			['', 'page', ''],
+			['5.39', 'page', '&scoped=abc123'],
+			['5.41', rootSelector, '&scoped=abc123'],
+			['5.42', rootSelector, '']
+		]) {
+			process.env.UNI_COMPILER_VERSION = version
+			const plugins = uniAppXTailwind({ entry })
+			const app = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-app-style')
+			const compat = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
 			const id =
 				entry.replace('tailwind.css', 'App.uvue') +
 				'?vue&type=style&index=0' +
@@ -57,14 +69,25 @@ page { --page-space: 12px; }
 			const output = await app.transform("@import './tailwind.css';", id)
 			const root = postcss.parse(output.code)
 			const variables = []
-			root.walkRules('page', (rule) => {
-				rule.walkDecls('--demo-ink', (decl) => variables.push(decl.value))
+			root.walkDecls('--demo-ink', (decl) => {
+				variables.push([decl.parent.selector, decl.value, decl.parent.parent.params])
 			})
-			assert.deepEqual(variables, ['#172033', '#edf2fa'])
+			assert.deepEqual(variables, [
+				[selector, '#172033', undefined],
+				[selector, '#edf2fa', '(prefers-color-scheme: dark)']
+			])
 			assert.ok(root.nodes.some((rule) => rule.selector === '.text-red-500'))
 			assert.match(output.code, /page\s*\{[^}]*--page-space:\s*12px/)
-			assert.match(output.code, /page\s*\{[^}]*--color-red-500:/)
-			assert.doesNotMatch(output.code, /:root|:host|:global/)
+			assert.ok(
+				root.nodes.some(
+					(rule) =>
+						rule.selector === selector &&
+						rule.nodes.some((decl) => decl.prop === '--color-red-500')
+				)
+			)
+			assert.doesNotMatch(output.code, /:host|:global/)
+			const css = selector + ' { --demo-ink: #172033; }'
+			assert.equal(compat.transform(css, id).code, css)
 		}
 	}
 })

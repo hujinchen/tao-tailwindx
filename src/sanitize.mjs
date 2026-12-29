@@ -72,6 +72,7 @@ export function sanitize(css, options = {}, from = undefined) {
 		)
 		injectAliasColorChannels(root, channelVariables, existingChannels)
 	}
+	const context = options.conditionContext
 	sanitizeContainer(root, {
 		registerClassName: options.registerCssClassName,
 		channelVariables,
@@ -80,14 +81,18 @@ export function sanitize(css, options = {}, from = undefined) {
 		removeKeyframes: options.removeKeyframes ?? false,
 		removeAnimations: options.removeAnimations ?? false,
 		nativeCss: options.nativeCss ?? true,
-		singleShadow: options.conditionContext?.APP ?? true,
+		singleShadow: context?.APP ?? true,
 		colorVariablePatterns: options.colorVariables ?? [],
 		preserveMedia: options.preserveMedia ?? false,
 		allowEscapedSelectors: options.allowEscapedSelectors ?? false,
 		allowDarkVariantSelectors: options.allowDarkVariantSelectors ?? false,
 		preserveColorSchemeMedia: options.preserveColorSchemeMedia ?? false,
 		preserveVueScope: options.preserveVueScope ?? false,
-		preserveRootSelectors: options.preserveRootSelectors ?? false,
+		// Web VDOM 的 html 没有 App 作用域，编译后的 [data-v-*]:root 无法匹配。
+		preserveRoot:
+			options.preserveRootSelectors ||
+			(context?.UNIVERSION >= 5.41 && (!context.WEB || context.VUE3_VAPOR)),
+		preserveWebHosts: options.preserveRootSelectors ?? false,
 		preserveDeclarations: options.preserveDeclarations ?? new Map(),
 		preserveAllValues: options.preserveAllValues ?? false
 	})
@@ -151,7 +156,7 @@ function sanitizeContainer(container, config) {
 			.filter(
 				({ selector, validationSelector }) =>
 					isRootSelector(validationSelector) ||
-					(config.preserveRootSelectors &&
+					(config.preserveWebHosts &&
 						(validationSelector === 'uni-page-body' ||
 							validationSelector === 'body')) ||
 					!config.strict ||
@@ -165,9 +170,8 @@ function sanitizeContainer(container, config) {
 
 		const selectors = allowedSelectors.map(
 			({ selector, validationSelector, preserveValues }) => ({
-				// 仅在框架编译前统一根规则；Web 编译后的宿主和作用域保持原样。
 				selector:
-					validationSelector === ':root' && !config.preserveRootSelectors
+					validationSelector === ':root' && !config.preserveRoot
 						? selector.replace(':root', 'page')
 						: selector,
 				preserveValues
