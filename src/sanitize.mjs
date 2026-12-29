@@ -16,7 +16,7 @@ const unsupportedDeclarations = new Set([
 	'content',
 	'resize'
 ])
-const unsupportedDisplayValues = new Set(['block', 'grid', 'table'])
+const unsupportedDisplayValues = new Set(['block', 'table'])
 const logicalProperties = new Map([
 	['margin-inline', ['margin-left', 'margin-right']],
 	['margin-block', ['margin-top', 'margin-bottom']],
@@ -81,6 +81,7 @@ export function sanitize(css, options = {}, from = undefined) {
 		removeKeyframes: options.removeKeyframes ?? false,
 		removeAnimations: options.removeAnimations ?? false,
 		nativeCss: options.nativeCss ?? true,
+		allowGrid: context?.APP && context.VUE3_VAPOR && context.UNIVERSION >= 5.41,
 		singleShadow: context?.APP ?? true,
 		colorVariablePatterns: options.colorVariables ?? [],
 		preserveMedia: options.preserveMedia ?? false,
@@ -321,6 +322,9 @@ function sanitizeDeclaration(declaration, config, preserveValues = false) {
 	}
 	// Web 支持浏览器原生属性与变量，不应用 App 兼容改写。
 	if (!config.nativeCss) return
+	// Tailwind 的 justify-self-start/end 输出 flex-*，App Grid 只接受 start/end。
+	if (config.allowGrid && declaration.prop === 'justify-self')
+		declaration.value = declaration.value.replace(/^flex-(start|end)$/, '$1')
 	// App 移除 @property 后仍需保留 Tailwind 的默认实线，同时允许其他 class 改写样式变量。
 	if (
 		/^border(?:-(?:top|right|bottom|left))?-style$/.test(declaration.prop) &&
@@ -347,7 +351,9 @@ function sanitizeDeclaration(declaration, config, preserveValues = false) {
 	if (
 		(unsupportedDeclarations.has(declaration.prop) &&
 			(config.removeAnimations || !declaration.prop.startsWith('animation'))) ||
-		(declaration.prop === 'display' && unsupportedDisplayValues.has(declaration.value))
+		(declaration.prop === 'display' &&
+			(unsupportedDisplayValues.has(declaration.value) ||
+				(declaration.value === 'grid' && !config.allowGrid)))
 	) {
 		declaration.remove()
 		return

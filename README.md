@@ -87,6 +87,8 @@ export default defineConfig({
 
 示例将间距基准设为 `1px`，因此 `p-16` 是 `16px`。Tailwind 默认的部分间距、字号和圆角使用 `rem`，本插件保留原单位；App 不支持的单位需通过 `@theme` 或任意值改为该平台支持的单位。
 
+Web 和 App Vapor 5.41+ 可用 `grid grid-cols-3 gap-8` 创建三列网格，子项用 `col-span-2` 跨两列。具体限制见 [Grid 网格布局](./CONFIGURATION.md#grid-网格布局)。
+
 在 `App.uvue` 的全局样式中导入同一个入口：
 
 ```html

@@ -18,10 +18,8 @@
 				</navigator>
 			</view>
 			<view v-if="demo.cases.length === 0" class="notice-card">
-				<text class="text-lg text-ink font-bold">当前端不支持这个属性</text>
-				<text class="detail-description">
-					可在支持的平台打开该属性页查看示例，支持范围见上方说明。
-				</text>
+				<text class="text-lg text-ink font-bold">当前环境暂无可用示例</text>
+				<text class="detail-description">可按上方说明切换平台或编译器版本后查看。</text>
 			</view>
 			<view v-else class="case-search">
 				<text class="text-base font-bold text-ink">查找 Tailwind 写法</text>
@@ -62,8 +60,71 @@
 				<text v-if="sample.note.length > 0" class="case-note">{{ sample.note }}</text>
 				<view class="preview-panel">
 					<text class="preview-label">效果预览</text>
+					<input
+						v-if="demo.kind === 'caret'"
+						class="case-search-input"
+						:class="sample.className"
+						placeholder="点此输入，观察光标"
+					/>
 					<view
-						v-if="demo.kind === 'align-content'"
+						v-else-if="demo.kind === 'spacing-gap'"
+						class="w-full max-w-240 h-96 flex-row flex-wrap content-start bg-[#dce7f5]"
+						:class="sample.className"
+					>
+						<view v-for="n in 6" :key="n" class="grid-cell w-[27%] h-36 bg-[#2563eb]">
+							<text class="item-label">{{ n }}</text>
+						</view>
+					</view>
+					<!-- #ifdef WEB -->
+					<view
+						v-else-if="sample.value === 'subgrid'"
+						class="grid-stage grid grid-cols-[1fr_2fr_1fr] grid-rows-[1fr_2fr] gap-6"
+					>
+						<view
+							class="grid col-span-full row-span-full"
+							:class="[
+								sample.className,
+								demo.property === 'grid-template-columns'
+									? 'grid-rows-2'
+									: 'grid-cols-3'
+							]"
+						>
+							<view v-for="n in 6" :key="n" class="grid-cell bg-[#2563eb]">
+								<text class="item-label">{{ n }}</text>
+							</view>
+						</view>
+					</view>
+					<!-- #endif -->
+					<!-- #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41) -->
+					<view
+						v-else-if="demo.kind === 'grid' || demo.kind === 'grid-item' || sample.grid"
+						class="grid-stage"
+						:class="[
+							gridPreviewClasses[demo.property] ??
+								'grid grid-cols-3 grid-rows-3 gap-6',
+							isGridItem ? '' : sample.className
+						]"
+					>
+						<view
+							v-for="n in demo.property === 'grid-auto-flow' ? 5 : 6"
+							:key="n"
+							class="grid-cell"
+							:class="[
+								isGridItem && n !== 2 ? 'bg-[#64748b]' : 'bg-[#2563eb]',
+								isGridItem && n === 2 ? sample.className : '',
+								demo.property === 'grid-auto-flow' && n <= 2
+									? sample.value.includes('column')
+										? 'row-span-2'
+										: 'col-span-2'
+									: ''
+							]"
+						>
+							<text class="item-label">{{ n }}</text>
+						</view>
+					</view>
+					<!-- #endif -->
+					<view
+						v-else-if="demo.kind === 'align-content'"
 						class="wrap-stage flex-wrap"
 						:class="sample.className"
 					>
@@ -441,6 +502,28 @@ import { onLoad } from '@dcloudio/uni-app'
 import { cssDemos } from './catalog'
 
 const demo = ref(cssDemos[0])
+// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+const isGridItem = computed(
+	() => demo.value.kind === 'grid-item' || demo.value.property === 'align-self'
+)
+// 只设置预览所需的其他轨道和间距，当前属性交给示例工具类。
+const gridPreviewClasses: Record<string, string> = {
+	'display': 'grid-cols-2 grid-rows-3 gap-6',
+	'grid-template-columns': 'grid auto-rows-fr gap-6',
+	'grid-template-rows': 'grid grid-flow-col auto-cols-fr gap-6',
+	'grid-auto-columns': 'grid grid-flow-col grid-rows-2 gap-6',
+	'grid-auto-rows': 'grid grid-cols-2 gap-6',
+	'grid-row-gap': 'grid grid-cols-3 grid-rows-2',
+	'grid-column-gap': 'grid grid-cols-3 grid-rows-2',
+	'align-content': 'grid grid-cols-3 grid-rows-[36px_36px] gap-6',
+	'align-items': 'grid grid-cols-3 grid-rows-2 gap-6',
+	'align-self': 'grid grid-cols-3 grid-rows-2 gap-6',
+	'justify-content': 'grid grid-cols-[auto_auto_auto] grid-rows-2 gap-6',
+	'justify-items': 'grid grid-cols-2 grid-rows-3 gap-6',
+	'justify-self': 'grid grid-cols-2 grid-rows-3 justify-items-start gap-6',
+	'order': 'grid grid-cols-3 grid-rows-2 gap-6'
+}
+// #endif
 // TODO: 待后续官方修复该bug后再删除对应描述。
 // HX SDK 5.33、5.34 在不加载本插件时也会误判换行开头的条件；计算属性避免格式化触发该问题。
 const isFlexPreview = computed(() => {
@@ -598,17 +681,23 @@ function previewText(value: string): string {
 .preview-label {
 	@apply mb-16 text-sm text-muted;
 }
+.grid-stage {
+	@apply w-full max-w-240 h-144 bg-[#dce7f5];
+}
+.grid-cell {
+	@apply items-center justify-center px-6 rounded-[6px];
+}
 .row-stage {
-	@apply flex-row w-240 h-160 bg-[#dce7f5] overflow-visible;
+	@apply flex-row w-full max-w-240 h-160 bg-[#dce7f5] overflow-visible;
 }
 .wrap-stage {
-	@apply flex-row w-240 h-168 bg-[#dce7f5] overflow-visible;
+	@apply flex-row w-full max-w-240 h-168 bg-[#dce7f5] overflow-visible;
 }
 .wrap-item {
-	@apply w-80 min-h-40 shrink-0 items-center justify-center bg-[#2563eb] border border-solid border-[#dce7f5];
+	@apply w-[33.33%] min-h-40 shrink-0 items-center justify-center bg-[#2563eb] border border-solid border-[#dce7f5];
 }
 .align-item {
-	@apply w-72 min-h-32 bg-[#2563eb] justify-center items-center border border-solid border-[#dce7f5];
+	@apply w-[30%] min-h-32 bg-[#2563eb] justify-center items-center border border-solid border-[#dce7f5];
 }
 .number-item {
 	@apply w-56 h-44 shrink-0 bg-[#2563eb] items-center justify-center border border-solid border-[#dce7f5];
@@ -617,7 +706,7 @@ function previewText(value: string): string {
 	@apply text-[14px] leading-22 text-[#ffffff] text-center;
 }
 .flex-stage {
-	@apply flex-row items-center w-240 min-h-92 bg-[#dce7f5] overflow-visible;
+	@apply flex-row items-center w-full max-w-240 min-h-92 bg-[#dce7f5] overflow-visible;
 }
 .flex-reference {
 	@apply w-64 h-60 bg-[#64748b] items-center justify-center border border-solid border-[#dce7f5];

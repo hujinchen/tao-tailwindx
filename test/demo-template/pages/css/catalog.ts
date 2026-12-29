@@ -1,5 +1,11 @@
 /** 官方 CSS 属性与可直接扫描的完整 Tailwind class；不要动态拼接工具类。 */
-export type CssCase = { value: string; className: string; note: string; css?: string }
+export type CssCase = {
+	value: string
+	className: string
+	note: string
+	css?: string
+	grid?: boolean
+}
 export type CssDemo = {
 	property: string
 	title: string
@@ -16,7 +22,8 @@ export const cssDemos: CssDemo[] = [
 		title: '多行交叉轴对齐',
 		kind: 'align-content',
 		category: '弹性布局',
-		description: '容器有两行且保留交叉轴空余空间。stretch 的子项不设置固定高度。',
+		description:
+			'容器有两行且保留交叉轴空余空间。Grid 的 start、end 示例需要 Web 或 App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'center', className: 'content-center', note: '' },
@@ -24,7 +31,19 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'flex-end', className: 'content-end', note: '' },
 			{ value: 'space-between', className: 'content-between', note: '' },
 			{ value: 'space-around', className: 'content-around', note: '' },
-			{ value: 'stretch', className: 'content-stretch', note: '' }
+			{ value: 'stretch', className: 'content-stretch', note: '' },
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{
+				value: 'start',
+				className: '[align-content:start]',
+				note: 'Grid 行整体靠上',
+				grid: true
+			},
+			{ value: 'end', className: '[align-content:end]', note: 'Grid 行整体靠下', grid: true },
+			// #endif
+			// #ifdef WEB
+			{ value: 'space-evenly', className: 'content-evenly', note: '仅 Web 演示' }
+			// #endif
 		]
 	},
 	{
@@ -32,13 +51,23 @@ export const cssDemos: CssDemo[] = [
 		title: '子项交叉轴对齐',
 		kind: 'align-items',
 		category: '弹性布局',
-		description: '蓝色元素是观察对象；stretch 需要不设置交叉轴固定尺寸。',
+		description:
+			'stretch 需要不设置交叉轴固定尺寸。Grid 的 start、end 示例需要 Web 或 App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'center', className: 'items-center', note: '' },
 			{ value: 'flex-start', className: 'items-start', note: '' },
 			{ value: 'flex-end', className: 'items-end', note: '' },
 			{ value: 'stretch', className: 'items-stretch', note: '' },
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{
+				value: 'start',
+				className: '[align-items:start]',
+				note: 'Grid 单元格内靠上',
+				grid: true
+			},
+			{ value: 'end', className: '[align-items:end]', note: 'Grid 单元格内靠下', grid: true },
+			// #endif
 			// #ifdef WEB
 			{ value: 'baseline', className: 'items-baseline', note: '基线对齐仅在 Web 演示' }
 			// #endif
@@ -49,7 +78,8 @@ export const cssDemos: CssDemo[] = [
 		title: '单个子项对齐',
 		kind: 'align-self',
 		category: '弹性布局',
-		description: '蓝色元素是观察对象；stretch 需要不设置交叉轴固定尺寸。',
+		description:
+			'观察蓝色子项，stretch 需要不设置交叉轴固定尺寸。Grid 的 start、end 示例需要 Web 或 App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'auto', className: 'self-auto', note: '' },
@@ -57,6 +87,15 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'flex-start', className: 'self-start', note: '' },
 			{ value: 'flex-end', className: 'self-end', note: '' },
 			{ value: 'stretch', className: 'self-stretch', note: '' },
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{
+				value: 'start',
+				className: '[align-self:start]',
+				note: 'Grid 中仅 2 号靠上',
+				grid: true
+			},
+			{ value: 'end', className: '[align-self:end]', note: 'Grid 中仅 2 号靠下', grid: true },
+			// #endif
 			// #ifdef WEB
 			{ value: 'baseline', className: 'self-baseline', note: '基线对齐仅在 Web 演示' }
 			// #endif
@@ -67,7 +106,8 @@ export const cssDemos: CssDemo[] = [
 		title: '主轴空间分配',
 		kind: 'justify',
 		category: '弹性布局',
-		description: '三个固定宽度的子项在同一行中排列，观察它们之间的空间。',
+		description:
+			'Flex 中比较三个固定宽度子项之间的空间。Grid 的 start、end、stretch 示例需要 Web 或 App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'center', className: 'justify-center', note: '' },
@@ -75,7 +115,27 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'flex-end', className: 'justify-end', note: '' },
 			{ value: 'space-between', className: 'justify-between', note: '' },
 			{ value: 'space-around', className: 'justify-around', note: '' },
-			{ value: 'space-evenly', className: 'justify-evenly', note: '' }
+			{ value: 'space-evenly', className: 'justify-evenly', note: '' },
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{
+				value: 'start',
+				className: '[justify-content:start]',
+				note: 'Grid 列整体靠左',
+				grid: true
+			},
+			{
+				value: 'end',
+				className: '[justify-content:end]',
+				note: 'Grid 列整体靠右',
+				grid: true
+			},
+			{
+				value: 'stretch',
+				className: 'justify-stretch',
+				note: 'Grid 自动列平分剩余宽度',
+				grid: true
+			}
+			// #endif
 		]
 	},
 	{
@@ -195,15 +255,529 @@ export const cssDemos: CssDemo[] = [
 		]
 	},
 	{
+		property: 'gap',
+		title: '行列间距',
+		kind: 'spacing-gap',
+		category: '尺寸与间距',
+		description: '观察换行后两排色块的行列间距。单值同时设置两个方向，双值先行后列。',
+		support: 'Web / App Vapor 5.41+（官方标注 5.33 起支持，HX 5.39 编译有警告）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: '0px', className: 'gap-0', note: '色块紧贴' },
+			{ value: '1px', className: 'gap-px', note: '' },
+			{ value: '8px', className: 'gap-8', note: '' },
+			{ value: '12rpx', className: 'gap-[12rpx]', note: '' },
+			{ value: '5%', className: 'gap-[5%]', note: '' },
+			{
+				value: 'var(--demo-space)',
+				className: 'gap-(--demo-space)',
+				note: '间距变量为 16px'
+			},
+			{ value: '6px 14px', className: 'gap-[6px_14px]', note: '上下 6px、左右 14px' },
+			// #endif
+			// #ifdef WEB
+			{ value: 'normal', className: 'gap-[normal]', note: 'Flex 中等同于零间距，仅 Web 演示' }
+			// #endif
+		]
+	},
+	{
+		property: 'row-gap',
+		title: '行间距',
+		kind: 'spacing-gap',
+		category: '尺寸与间距',
+		description: '观察换行后两排色块的行间距。这里使用 Flex 换行，不依赖 Grid。',
+		support: 'Web / App Vapor 5.41+（官方标注 5.33 起支持，HX 5.39 编译有警告）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: '0px', className: 'gap-y-0', note: '色块紧贴' },
+			{ value: '1px', className: 'gap-y-px', note: '' },
+			{ value: '8px', className: 'gap-y-8', note: '' },
+			{ value: '12rpx', className: 'gap-y-[12rpx]', note: '' },
+			{ value: '5%', className: 'gap-y-[5%]', note: '' },
+			{
+				value: 'var(--demo-space)',
+				className: 'gap-y-(--demo-space)',
+				note: '间距变量为 16px'
+			},
+			// #endif
+			// #ifdef WEB
+			{
+				value: 'normal',
+				className: 'gap-y-[normal]',
+				note: 'Flex 中等同于零间距，仅 Web 演示'
+			}
+			// #endif
+		]
+	},
+	{
+		property: 'column-gap',
+		title: '列间距',
+		kind: 'spacing-gap',
+		category: '尺寸与间距',
+		description: '观察换行后两排色块的列间距。这里使用 Flex 换行，不依赖 Grid。',
+		support: 'Web / App Vapor 5.41+（官方标注 5.32 起支持，HX 5.39 编译有警告）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: '0px', className: 'gap-x-0', note: '色块紧贴' },
+			{ value: '1px', className: 'gap-x-px', note: '' },
+			{ value: '8px', className: 'gap-x-8', note: '' },
+			{ value: '12rpx', className: 'gap-x-[12rpx]', note: '' },
+			{ value: '5%', className: 'gap-x-[5%]', note: '' },
+			{
+				value: 'var(--demo-space)',
+				className: 'gap-x-(--demo-space)',
+				note: '间距变量为 16px'
+			},
+			// #endif
+			// #ifdef WEB
+			{
+				value: 'normal',
+				className: 'gap-x-[normal]',
+				note: 'Flex 中等同于零间距，仅 Web 演示'
+			}
+			// #endif
+		]
+	},
+	{
+		property: 'grid-template-columns',
+		title: '显式列宽',
+		kind: 'grid',
+		category: '网格布局',
+		description:
+			'在网格容器上定义列轨道。观察数字块的宽度和每行可容纳的数量，fr 按比例分配剩余空间。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'repeat(2, minmax(0, 1fr))', className: 'grid-cols-2', note: '2 列等分' },
+			{ value: 'repeat(3, minmax(0, 1fr))', className: 'grid-cols-3', note: '3 列等分' },
+			{
+				value: '64px 1fr',
+				className: 'grid-cols-[64px_1fr]',
+				note: '首列固定，第二列填满剩余空间'
+			},
+			{ value: '30% 1fr', className: 'grid-cols-[30%_1fr]', note: '' },
+			{ value: 'auto 1fr', className: 'grid-cols-[auto_1fr]', note: '首列按内容确定尺寸' },
+			{ value: 'max-content 1fr', className: 'grid-cols-[max-content_1fr]', note: '' },
+			{ value: '1fr 2fr', className: 'grid-cols-[1fr_2fr]', note: '按 1 比 2 分配' },
+			{
+				value: 'minmax(64px,1fr) 2fr',
+				className: 'grid-cols-[minmax(64px,1fr)_2fr]',
+				note: ''
+			},
+			{
+				value: 'fit-content(40%) 1fr',
+				className: 'grid-cols-[fit-content(40%)_1fr]',
+				note: '按内容收缩，设置 40% 的上限'
+			},
+			{
+				value: 'calc(30% + 4px) 1fr',
+				className: 'grid-cols-[calc(30%_+_4px)_1fr]',
+				note: ''
+			},
+			{
+				value: 'var(--demo-cols)',
+				className: 'grid-cols-(--demo-cols)',
+				note: '列宽变量为 1fr 2fr'
+			},
+			// #endif
+			// #ifdef WEB
+			{ value: 'none', className: 'grid-cols-none', note: '仅 Web 演示，由隐式列决定尺寸' },
+			{
+				value: 'min-content 1fr',
+				className: 'grid-cols-[min-content_1fr]',
+				note: '仅 Web 演示'
+			},
+			{
+				value: 'subgrid',
+				className: 'grid-cols-subgrid',
+				note: '继承父网格的列轨道，仅 Web 演示'
+			},
+			{
+				value: 'repeat(auto-fit,minmax(56px,1fr))',
+				className: 'grid-cols-[repeat(auto-fit,minmax(56px,1fr))]',
+				note: '按可用宽度自动换行，仅 Web 演示'
+			}
+			// #endif
+		]
+	},
+	{
+		property: 'grid-template-rows',
+		title: '显式行高',
+		kind: 'grid',
+		category: '网格布局',
+		description:
+			'在网格容器上定义行轨道。观察数字块的高度和每列可容纳的数量，fr 按比例分配剩余空间。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'repeat(2, minmax(0, 1fr))', className: 'grid-rows-2', note: '2 行等分' },
+			{ value: 'repeat(3, minmax(0, 1fr))', className: 'grid-rows-3', note: '3 行等分' },
+			{
+				value: '32px 1fr',
+				className: 'grid-rows-[32px_1fr]',
+				note: '首行固定，第二行填满剩余空间'
+			},
+			{ value: '30% 1fr', className: 'grid-rows-[30%_1fr]', note: '' },
+			{ value: 'auto 1fr', className: 'grid-rows-[auto_1fr]', note: '首行按内容确定尺寸' },
+			{ value: 'max-content 1fr', className: 'grid-rows-[max-content_1fr]', note: '' },
+			{ value: '1fr 2fr', className: 'grid-rows-[1fr_2fr]', note: '按 1 比 2 分配' },
+			{
+				value: 'minmax(32px,1fr) 2fr',
+				className: 'grid-rows-[minmax(32px,1fr)_2fr]',
+				note: ''
+			},
+			{
+				value: 'fit-content(40%) 1fr',
+				className: 'grid-rows-[fit-content(40%)_1fr]',
+				note: '按内容收缩，设置 40% 的上限'
+			},
+			{
+				value: 'calc(30% + 4px) 1fr',
+				className: 'grid-rows-[calc(30%_+_4px)_1fr]',
+				note: ''
+			},
+			{
+				value: 'var(--demo-rows)',
+				className: 'grid-rows-(--demo-rows)',
+				note: '行高变量为 2fr 1fr'
+			},
+			// #endif
+			// #ifdef WEB
+			{ value: 'none', className: 'grid-rows-none', note: '仅 Web 演示，由隐式行决定尺寸' },
+			{
+				value: 'min-content 1fr',
+				className: 'grid-rows-[min-content_1fr]',
+				note: '仅 Web 演示'
+			},
+			{
+				value: 'subgrid',
+				className: 'grid-rows-subgrid',
+				note: '继承父网格的行轨道，仅 Web 演示'
+			}
+			// #endif
+		]
+	},
+	{
+		property: 'grid-auto-flow',
+		title: '自动放置与回填',
+		kind: 'grid',
+		category: '网格布局',
+		description: '在九宫格中，1、2 号各跨两格，观察 3 号是否回到前面留下的空位。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'row', className: 'grid-flow-row', note: '按行排列' },
+			{ value: 'column', className: 'grid-flow-col', note: '按列排列' },
+			{ value: 'dense', className: 'grid-flow-dense', note: '默认按行回填' },
+			{ value: 'row dense', className: 'grid-flow-row-dense', note: '按行回填' },
+			{ value: 'column dense', className: 'grid-flow-col-dense', note: '按列回填' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-auto-columns',
+		title: '隐式列宽',
+		kind: 'grid',
+		category: '网格布局',
+		description: '只指定两行，按列填充。每个自动创建的列使用当前尺寸，多个尺寸依次循环。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'auto-cols-auto', note: '' },
+			{ value: 'max-content', className: 'auto-cols-max', note: '按内容尺寸排列' },
+			{ value: 'minmax(0, 1fr)', className: 'auto-cols-fr', note: '平分剩余空间' },
+			{ value: '48px', className: 'auto-cols-[48px]', note: '' },
+			{ value: '25%', className: 'auto-cols-[25%]', note: '' },
+			{ value: 'fit-content(30%)', className: 'auto-cols-[fit-content(30%)]', note: '' },
+			{ value: '48px 1fr', className: 'auto-cols-[48px_1fr]', note: '第 1、3 列为 48px' },
+			{ value: 'calc(20% + 4px)', className: 'auto-cols-[calc(20%_+_4px)]', note: '' },
+			// #endif
+			// #ifdef WEB
+			{ value: 'min-content', className: 'auto-cols-min', note: '仅 Web 演示' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-auto-rows',
+		title: '隐式行高',
+		kind: 'grid',
+		category: '网格布局',
+		description: '只指定两列，按行填充。每个自动创建的行使用当前尺寸，多个尺寸依次循环。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'auto-rows-auto', note: '' },
+			{ value: 'max-content', className: 'auto-rows-max', note: '按内容尺寸排列' },
+			{ value: 'minmax(0, 1fr)', className: 'auto-rows-fr', note: '平分剩余空间' },
+			{ value: '32px', className: 'auto-rows-[32px]', note: '' },
+			{ value: '25%', className: 'auto-rows-[25%]', note: '' },
+			{ value: 'fit-content(30%)', className: 'auto-rows-[fit-content(30%)]', note: '' },
+			{ value: '32px 1fr', className: 'auto-rows-[32px_1fr]', note: '第 1、3 行为 32px' },
+			{ value: 'calc(20% + 4px)', className: 'auto-rows-[calc(20%_+_4px)]', note: '' },
+			// #endif
+			// #ifdef WEB
+			{ value: 'min-content', className: 'auto-rows-min', note: '仅 Web 演示' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-column',
+		title: '跨列与列线定位',
+		kind: 'grid-item',
+		category: '网格布局',
+		description:
+			'蓝色 2 号指定起止列线，其他项目按顺序填入空格。三列共有四条列线，-1 代表末线。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'col-auto', note: '' },
+			{ value: '2', className: 'col-2', note: '从第 2 条列线开始' },
+			{ value: '-2', className: '-col-2', note: '从倒数第 2 条列线开始' },
+			{ value: 'span 2 / span 2', className: 'col-span-2', note: '跨两列' },
+			{ value: '1 / -1', className: 'col-span-full', note: '占满三列' },
+			{ value: '2 / 4', className: 'col-[2_/_4]', note: '从第 2 条列线到第 4 条' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-column-start',
+		title: '列起始线',
+		kind: 'grid-item',
+		category: '网格布局',
+		description: '观察蓝色 2 号的左边缘。列线从 1 开始，负数从末线倒数。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'col-start-auto', note: '' },
+			{ value: '2', className: 'col-start-2', note: '第 2 条列线' },
+			{ value: '-2', className: '-col-start-2', note: '倒数第 2 条列线' },
+			{ value: 'span 2', className: 'col-start-[span_2]', note: '跨两列' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-column-end',
+		title: '列结束线',
+		kind: 'grid-item',
+		category: '网格布局',
+		description: '观察蓝色 2 号的右边缘。列线从 1 开始，负数从末线倒数。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'col-end-auto', note: '' },
+			{ value: '3', className: 'col-end-3', note: '第 3 条列线' },
+			{ value: '-1', className: '-col-end-1', note: '倒数第 1 条列线' },
+			{ value: 'span 2', className: 'col-end-[span_2]', note: '跨两列' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-row',
+		title: '跨行与行线定位',
+		kind: 'grid-item',
+		category: '网格布局',
+		description:
+			'蓝色 2 号指定起止行线，其他项目按顺序填入空格。三行共有四条行线，-1 代表末线。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'row-auto', note: '' },
+			{ value: '2', className: 'row-2', note: '从第 2 条行线开始' },
+			{ value: '-2', className: '-row-2', note: '从倒数第 2 条行线开始' },
+			{ value: 'span 2 / span 2', className: 'row-span-2', note: '跨两行' },
+			{ value: '1 / -1', className: 'row-span-full', note: '占满三行' },
+			{ value: '2 / 4', className: 'row-[2_/_4]', note: '从第 2 条行线到第 4 条' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-row-start',
+		title: '行起始线',
+		kind: 'grid-item',
+		category: '网格布局',
+		description: '观察蓝色 2 号的上边缘。行线从 1 开始，负数从末线倒数。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'row-start-auto', note: '' },
+			{ value: '2', className: 'row-start-2', note: '第 2 条行线' },
+			{ value: '-2', className: '-row-start-2', note: '倒数第 2 条行线' },
+			{ value: 'span 2', className: 'row-start-[span_2]', note: '跨两行' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-row-end',
+		title: '行结束线',
+		kind: 'grid-item',
+		category: '网格布局',
+		description: '观察蓝色 2 号的下边缘。行线从 1 开始，负数从末线倒数。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'row-end-auto', note: '' },
+			{ value: '3', className: 'row-end-3', note: '第 3 条行线' },
+			{ value: '-1', className: '-row-end-1', note: '倒数第 1 条行线' },
+			{ value: 'span 2', className: 'row-end-[span_2]', note: '跨两行' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-row-gap',
+		title: '网格行间距别名',
+		kind: 'grid',
+		category: '网格布局',
+		description:
+			'grid-row-gap 是 row-gap 的别名。用任意属性写法保留原属性名，观察网格的行间距。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: '0px', className: '[grid-row-gap:0px]', note: '' },
+			{ value: '12px', className: '[grid-row-gap:12px]', note: '' },
+			{ value: '5%', className: '[grid-row-gap:5%]', note: '' },
+			{ value: 'calc(5% + 4px)', className: '[grid-row-gap:calc(5%_+_4px)]', note: '' }
+			// #endif
+		]
+	},
+	{
+		property: 'grid-column-gap',
+		title: '网格列间距别名',
+		kind: 'grid',
+		category: '网格布局',
+		description:
+			'grid-column-gap 是 column-gap 的别名。用任意属性写法保留原属性名，观察网格的列间距。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: '0px', className: '[grid-column-gap:0px]', note: '' },
+			{ value: '12px', className: '[grid-column-gap:12px]', note: '' },
+			{ value: '5%', className: '[grid-column-gap:5%]', note: '' },
+			{ value: 'calc(5% + 4px)', className: '[grid-column-gap:calc(5%_+_4px)]', note: '' }
+			// #endif
+		]
+	},
+	{
+		property: 'justify-items',
+		title: '网格项水平对齐',
+		kind: 'grid',
+		category: '网格布局',
+		description: '观察每个数字块在各自网格内的水平位置。子项不设置固定宽度，便于比较拉伸效果。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'start', className: 'justify-items-start', note: '' },
+			{ value: 'center', className: 'justify-items-center', note: '' },
+			{ value: 'end', className: 'justify-items-end', note: '' },
+			{ value: 'stretch', className: 'justify-items-stretch', note: '' },
+			// #endif
+			// #ifdef WEB
+			{ value: 'normal', className: '[justify-items:normal]', note: '仅 Web 演示' }
+			// #endif
+		]
+	},
+	{
+		property: 'justify-self',
+		title: '单个网格项水平对齐',
+		kind: 'grid-item',
+		category: '网格布局',
+		description: '容器默认靠左，只有蓝色 2 号使用当前对齐方式。auto 继承容器设置。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: 'auto', className: 'justify-self-auto', note: '' },
+			{
+				value: 'start',
+				className: 'justify-self-start',
+				note: 'Web 输出 flex-start，App 转为 start'
+			},
+			{ value: 'center', className: 'justify-self-center', note: '' },
+			{
+				value: 'end',
+				className: 'justify-self-end',
+				note: 'Web 输出 flex-end，App 转为 end'
+			},
+			{ value: 'stretch', className: 'justify-self-stretch', note: '' },
+			// #endif
+			// #ifdef WEB
+			{ value: 'normal', className: '[justify-self:normal]', note: '仅 Web 演示' }
+			// #endif
+		]
+	},
+	{
+		property: 'order',
+		title: '网格项放置顺序',
+		kind: 'grid-item',
+		category: '网格布局',
+		description: '蓝色 2 号改变排序值，其余项目都为 0。值越小越靠前，同值保持原来的顺序。',
+		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{ value: '-9999', className: 'order-first', note: '排到最前' },
+			{ value: '-1', className: '-order-1', note: '' },
+			{ value: '0', className: 'order-none', note: '恢复原顺序' },
+			{ value: '2', className: 'order-2', note: '' },
+			{ value: '9999', className: 'order-last', note: '排到最后' },
+			{ value: 'var(--demo-layer)', className: 'order-(--demo-layer)', note: '排序变量为 30' }
+			// #endif
+		]
+	},
+	{
+		property: 'caret-color',
+		title: '输入光标颜色',
+		kind: 'caret',
+		category: '文字排版',
+		description: '点击输入框，输入文字或移动插入点，观察闪烁的光标。文字本身保持主题颜色。',
+		support: 'Web / App Vapor 5.36+（Android、iOS、HarmonyOS）',
+		cases: [
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{
+				value: 'auto',
+				className: '[caret-color:auto]',
+				note: '由运行环境决定，App 示例需要 Vapor 5.41+'
+			},
+			// #endif
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.36)
+			{ value: 'oklch(63.7% 0.237 25.331)', className: 'caret-red-500', note: '' },
+			{ value: 'oklch(62.3% 0.214 259.815)', className: 'caret-blue-500', note: '' },
+			{ value: '#16a34a', className: 'caret-[#16a34a]', note: '' },
+			{ value: 'var(--accent)', className: 'caret-(--accent)', note: '跟随浅色与深色主题' },
+			{
+				value: 'color-mix(in srgb, oklch(63.7% 0.237 25.331) 50%, transparent)',
+				className: 'caret-red-500/50',
+				note: '半透明光标，App 转为 rgba'
+			},
+			// #endif
+			// #ifdef WEB
+			{ value: 'currentColor', className: 'caret-current', note: '沿用文字颜色，仅 Web 演示' }
+			// #endif
+		]
+	},
+	{
 		property: 'display',
 		title: '显示与移除布局',
 		kind: 'visibility',
 		category: '布局与层级',
-		description: '蓝色元素位于两个参照项之间；hidden 对应 display: none，不占位置。',
+		description: 'hidden 会移除中间的蓝色元素。网格示例将六个子项排成两列。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'flex', className: 'flex', note: '' },
-			{ value: 'none', className: 'hidden', note: '' }
+			{ value: 'none', className: 'hidden', note: '' },
+			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			{
+				value: 'grid',
+				className: 'grid',
+				note: '配合 grid-cols-2，App 需要 Vapor 5.41+',
+				grid: true
+			},
+			// #endif
+			// #ifdef WEB
+			{
+				value: 'inline-grid',
+				className: 'inline-grid',
+				note: '行内网格，仅 Web 演示',
+				grid: true
+			}
+			// #endif
 		]
 	},
 	{

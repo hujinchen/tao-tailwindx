@@ -60,7 +60,7 @@
 				没有找到相关属性，换个关键词试试。
 			</text>
 			<text class="footer-note">
-				以 DCloud 官方 CSS 文档为依据 · 当前端不支持的示例会隐藏
+				以 DCloud 官方 CSS 文档为依据 · 示例按平台和编译器版本筛选
 			</text>
 		</view>
 	</scroll-view>
@@ -72,6 +72,7 @@ import { cssDemos } from './css/catalog'
 const query = ref('')
 const categories = [
 	'弹性布局',
+	'网格布局',
 	'布局与层级',
 	'尺寸与间距',
 	'背景与效果',

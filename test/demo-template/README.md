@@ -1,19 +1,19 @@
 # Tao Tailwind X CSS 用法示例
 
-示例按 [uni-app x 官方 CSS 目录](https://doc.dcloud.net.cn/uni-app-x/css/align-content.html)与 [Tailwind CSS 官方文档](https://tailwindcss.com/docs/styling-with-utility-classes)对照整理，包含 110 项属性入口、913 个 Tailwind 写法（Web），分为弹性布局、布局与层级、尺寸与间距、背景与效果、边框与圆角、文字排版、变换与动效、Web 扩展八类。
+示例按 [uni-app x 官方 CSS 目录](https://doc.dcloud.net.cn/uni-app-x/css/align-content.html)与 [Tailwind CSS 官方文档](https://tailwindcss.com/docs/styling-with-utility-classes)对照整理，包含 130 项属性入口、1059 个 Tailwind 写法（Web），分为弹性布局、网格布局、布局与层级、尺寸与间距、背景与效果、边框与圆角、文字排版、变换与动效、Web 扩展九类。
 
 ## 运行
 
 此工程通过随工程附带的 npm tarball 安装插件。解压后执行 `pnpm install`，再用 HBuilder V（HV）或 HBuilderX（HX）打开工程运行。正式发布后也可以执行 `pnpm add -D tao-tailwindx`。
 
-使用目标 IDE 配套的 uni-app x 编译器 5.31+，App 启用 Vapor。
+使用目标 IDE 配套的 uni-app x 编译器 5.31+，App 启用 Vapor。要查看完整的 App 网格与间距预览，请使用 5.41+。
 
 源码仓库中先执行 `pnpm run test:package`，生成可运行的 `demo-output/tailwind-uniappx-demo/`。不要直接运行缺少 `package.json` 的模板目录。
 
 ## 查看与维护
 
 - 首页支持按 CSS 属性名、中文用途、分类或完整 Tailwind 写法搜索，例如 `text-red-500`、`shadow-lg`。
-- 每个属性都有独立的页面地址，例如 `/pages/css/property?name=align-content`。共用一个预览页面，避免复制 110 份布局和交互代码。
+- 每个属性都有独立的页面地址，例如 `/pages/css/property?name=grid-template-columns`。各属性共用一个预览页面。
 - 各端点击“查看 DCloud 官方说明 ↗”后，统一通过 `/pages/webview?name=align-content` 打开对应的官方文档；独立页面保留默认导航栏用于返回。小程序加载仍受平台域名、账号类型与调试设置限制，微信端参见 [web-view 官方说明](https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html)。
 - 属性页支持按 class、值和说明搜索，默认展示 12 张卡片，可继续分批展示。每张卡片显示完整 Tailwind class、CSS 对照值和可观察的效果；组合工具类会列出多个声明。颜色展示 Tailwind 主题原值，App 生成时会转换为 sRGB。
 - 离散关键字和圆角等级逐项演示；颜色、命名容器尺寸和字号各选两个代表值说明语法。长度、时间、数字、任意值等无限值类型使用代表值，简写使用常见组合。
@@ -43,9 +43,18 @@
 | 边框与圆角     | 默认 `border`、数字宽度、长度类型提示；xs–4xl 圆角、单角、单侧双角、full 与变量                               |
 | 排版           | `text-sm`、`text-lg` 两个命名字号，字重、命名字体、自定义 `font-icon`；字号 / 行高组合、行高变量与 `truncate` |
 | 弹性布局       | 对齐、换行、伸缩系数、`flex-2`、分数基础尺寸和变量                                                            |
+| 网格布局       | 显式与隐式轨道、放置方向与回填、跨行跨列、正负网格线、排序、网格间距别名、容器和单项对齐                      |
+| 间距与光标     | `gap-8`、`gap-[6px_14px]`、`gap-x-8`、`gap-y-8`、`caret-red-500`、`caret-(--accent)`                          |
 | 效果与动效     | 命名背景模糊、整体透明度、变换组合与变量、过渡与动画变量；保留现有四种内置动画与事件控制                      |
 | Web 变体与组合 | `md:`、`dark:`、`[&]:`；线性渐变方向、from/via/to 色标及位置、角度与颜色空间                                  |
 | 主题与复用     | `@theme inline`、`@apply`、CSS 自定义变量、`:class` 数组与运行时状态绑定                                      |
+
+## 网格、间距与输入预览
+
+- 在首页搜索 `grid-flow-row-dense`，比较按行排列和回填空位时 3 号色块的位置。搜索 `col-span-2`、`-row-start-2` 或 `order-first`，观察蓝色 2 号的位置、跨度和顺序。
+- 搜索 `grid-cols-3` 查看等分列，搜索 `grid-cols-[64px_1fr]` 比较固定列和弹性列。容器需要 `grid`，定位、排序、`justify-self-*` 加在子项上。`display`、`align-content`、`align-items`、`align-self`、`justify-content` 页也有网格预览。
+- `gap`、`row-gap`、`column-gap` 使用两行 Flex 色块，双值依次表示行距和列距。网格的 `grid-row-gap` 和 `grid-column-gap` 是对应单轴间距的别名。
+- 搜索 `caret-color`，点击卡片内的输入框并输入文字，比较插入光标的颜色。系统输入法或主题可能影响显示。
 
 ## 支持边界
 
@@ -53,11 +62,16 @@
 
 官方 CSS 目录包含仅 Web 支持的属性和受限枚举，不能将全部目录视为所有端都支持。滚动驱动动画还取决于浏览器对对应 CSS 的支持。
 
-| 当前编译目标                              | 示例数 |
-| ----------------------------------------- | -----: |
-| Web                                       |    913 |
-| Android / iOS / 微信小程序 / 支付宝小程序 |    741 |
-| HarmonyOS                                 |    735 |
+| 当前编译目标                 | 示例数 |
+| ---------------------------- | -----: |
+| Web                          |   1059 |
+| Android / iOS（Vapor 5.41+） |    870 |
+| HarmonyOS（Vapor 5.41+）     |    864 |
+| 微信小程序 / 支付宝小程序    |    741 |
+
+**网格布局**　[App Vapor 5.41 起支持 Grid](https://doc.dcloud.net.cn/uni-app-x/css/display.html)。示例使用 `#if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)` 筛选工具类和预览。旧版 App 和小程序保留属性说明入口，不生成网格预览。`inline-grid`、`subgrid`、轨道值 `none`、`min-content` 与 `repeat(auto-fit, …)` 只在 Web 演示。App 5.41+ 将 `justify-self-start/end` 对应的 `flex-start/end` 转为 `start/end`，负网格线和负排序展开为整数。
+
+**间距与光标**　官方标注 [column-gap](https://doc.dcloud.net.cn/uni-app-x/css/column-gap.html) 从 5.32、[row-gap](https://doc.dcloud.net.cn/uni-app-x/css/row-gap.html) 与 [gap](https://doc.dcloud.net.cn/uni-app-x/css/gap.html) 从 5.33、[caret-color](https://doc.dcloud.net.cn/uni-app-x/css/caret-color.html) 从 5.36 支持 App Vapor。HX 5.39 的原生编译器会对行列间距报警，并拒绝光标颜色 `auto`。因此 App 间距与光标 `auto` 预览从 5.41 开启，其他光标颜色从 5.36 开启。小程序暂不展示这组示例。
 
 **盒子阴影**　示例列出 Tailwind 原始值。以 `shadow-md` 为例，Web 显示两层，App 编译时只保留第一层 `0 4px 6px -1px rgba(0,0,0,0.1)`。单独使用 `ring` 时，App 只引用当前规则声明的阴影层，未完整支持多层组合。
 
@@ -74,7 +88,7 @@ transition-timing-function: var(--tw-ease, cubic-bezier(0.4, 0, 0.2, 1));
 
 App 的 min/max 尺寸不接受百分比，默认命名字间距使用的 em 也不直接支持，相关示例仅 Web 展示。App 移除背景模糊使用 `[backdrop-filter:none]`；`backdrop-blur-none` 的空变量组合只在 Web 展示。
 
-Tailwind 的 Grid、分栏、滤镜、遮罩等不能只根据工具类名称判断为原生支持；`space-*`、`divide-*`、`hover:`、`focus:`、`group-*`、`peer-*` 等生成复杂选择器的写法还受插件默认 strict 过滤限制，本模板没有把它们当作已支持的实例。`md:` 等断点在 Web 保留媒体查询，不能作为 App 的响应式示例；本模板的 `dark:` 示例也仅 Web 展示。
+Tailwind 的分栏、滤镜、遮罩等不能只根据工具类名称判断为原生支持；`space-*`、`divide-*`、`hover:`、`focus:`、`group-*`、`peer-*` 等生成复杂选择器的写法还受插件默认 strict 过滤限制，本模板没有把它们当作已支持的实例。`md:` 等断点在 Web 保留媒体查询，不能作为 App 的响应式示例；本模板的 `dark:` 示例也仅 Web 展示。
 
 已有 HBuilder V 5.33 配套 SDK 的原生 CSS 检查未保留 `lines`、`text-decoration-color`、`background-clip`、`letter-spacing: normal`、`color: currentColor`、`z-index: auto` 和角度渐变的有效声明。这些示例暂限制到 Web，并在属性说明中标出官方支持范围与当前编译边界。`lines` 在 Web 中用 `line-clamp-1` 到 `line-clamp-4` 工具类生成 `-webkit-line-clamp`，展示对应的多行截断效果。该记录仅对应实测 SDK，其他 HV 或 HX SDK 版本需分别验证。
 

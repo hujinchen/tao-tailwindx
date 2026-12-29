@@ -148,14 +148,30 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 
 ## 平台处理与限制
 
-| 项目           | Web                               | App / 小程序                                                                                      |
-| -------------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 入口的 `:root` | 5.41+ Vapor 保留，其余转为 `page` | 5.41+ 保留，旧版转为 `page`                                                                       |
-| 媒体查询       | 保留                              | 小程序保留；App 仅保留明暗配色查询                                                                |
-| 原生声明与变量 | 保留浏览器原生形式                | 清理 `content`、`resize`、`@property` 和 `display: block/grid/table` 等输出，适配颜色与部分计算值 |
-| 动画           | 保留                              | 保留关键帧与动画声明，按目标 SDK 和节点支持范围验收                                               |
+| 项目            | Web                               | App / 小程序                                                                                 |
+| --------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
+| 入口的 `:root`  | 5.41+ Vapor 保留，其余转为 `page` | 5.41+ 保留，旧版转为 `page`                                                                  |
+| 媒体查询        | 保留                              | 小程序保留；App 仅保留明暗配色查询                                                           |
+| 原生声明与变量  | 保留浏览器原生形式                | 清理 `content`、`resize`、`@property` 和 `display: block/table` 等输出，适配颜色与部分计算值 |
+| `display: grid` | 保留                              | App Vapor 5.41+ 保留，其他情况继续过滤                                                       |
+| 动画            | 保留                              | 保留关键帧与动画声明，按目标 SDK 和节点支持范围验收                                          |
 
 `@layer` 会展开，明显非法的 `#...` 占位值会删除；合法任意值继续处理。Tailwind 优化全端关闭，避免改写已适配的声明形式。
+
+### Grid 网格布局
+
+按 [DCloud 的 Grid 支持范围](https://doc.dcloud.net.cn/uni-app-x/css/display.html)，App 需要 Vapor 和 5.41+ 编译器。插件从 SDK 读取 `UNI_APP_X_DOM2` 和 `UNI_COMPILER_VERSION`，工具类和 `@apply` 均可使用。示例沿用上文的 `--spacing: 1px`。
+
+```vue
+<view class="grid grid-cols-3 gap-8">
+	<view class="col-span-2"><text>占两列</text></view>
+	<view class="justify-self-end"><text>靠右</text></view>
+</view>
+```
+
+- App Vapor 5.41+ 把 `justify-self-start`、`justify-self-end` 的 `flex-start`、`flex-end` 转成 `start`、`end`。负网格线和负排序（如 `-col-start-2`、`-order-1`）在非 Web 端展开为静态整数。Web 保留 Tailwind 原始输出。
+- App 用 `grid-cols-*`、`grid-rows-*` 分别指定轨道，用 `col-*`、`row-*` 定位。避免 `grid-template-areas`、`grid-area`、`subgrid`、`min-content`、`repeat(auto-fit, …)`、`repeat(auto-fill, …)` 和轨道值 `none`。App 不支持 `inline-grid`。
+- 旧版、未识别版本、非 Vapor App 和小程序仍过滤 `display: grid`。其他网格声明不会自动转为 Flex。跨端项目可用 `#if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)` 包裹网格示例与对应的 class 数据。
 
 ### 全局变量与页面覆盖
 

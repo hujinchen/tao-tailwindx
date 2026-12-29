@@ -1,5 +1,12 @@
 # 更新日志
 
+## 未发布
+
+### 新增
+
+- App Vapor 5.41+ 支持在工具类和 `@apply` 中保留 `display: grid`，适配 `justify-self-start`、`justify-self-end`、负网格线和负排序。小程序、旧版及未知版本仍过滤 `display: grid`。
+- 示例新增网格布局、间距和输入光标颜色共 20 个属性入口，补充 `display` 和对齐属性的网格预览。示例按平台与编译器版本筛选，避开 HX 5.39 的间距警告和 `caret-color: auto` 编译错误。
+
 ## 0.5.4（2026-12-29）
 
 ### 调整

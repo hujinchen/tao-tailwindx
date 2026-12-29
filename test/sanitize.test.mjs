@@ -52,6 +52,37 @@ test('完整静态 calc 遵循优先级、括号和单位规则', () => {
 test('保留非负属性的 calc 钳制和整数属性的取整语义', () => {
 	assert.equal(foldCalculations('calc(1px - 2px)', 'width'), 'calc(1px - 2px)')
 	assert.equal(foldCalculations('calc(3 / 2)', 'z-index'), 'calc(3 / 2)')
+	for (const prop of ['order', 'grid-column', 'grid-row-start', 'grid-column-end']) {
+		assert.equal(foldCalculations('calc(2 * -1)', prop), '-2')
+		assert.equal(foldCalculations('calc(-3 / 2)', prop), 'calc(-3 / 2)')
+	}
+})
+
+test('仅 5.41+ App Vapor 放行原生 Grid 并适配 justify-self，Web 保持原值', () => {
+	const css = '.x { display: grid; justify-self: flex-end; }'
+	const app = { APP: true, VUE3_VAPOR: true, UNIVERSION: 5.41 }
+	for (const conditionContext of [
+		{ ...app, UNIVERSION: 5.39 },
+		{ ...app, UNIVERSION: 0 },
+		{ ...app, VUE3_VAPOR: false },
+		{ MP: true, UNIVERSION: 5.41 }
+	]) {
+		assert.equal(
+			sanitize(css, { conditionContext }).toString(),
+			'.x { justify-self: flex-end; }'
+		)
+	}
+	assert.equal(sanitize(css, { nativeCss: false }).toString(), css)
+	assert.equal(
+		sanitize(css, { conditionContext: app }).toString(),
+		'.x { display: grid; justify-self: end; }'
+	)
+	assert.equal(
+		sanitize('.a { display: block } .b { display: table }', {
+			conditionContext: app
+		}).toString(),
+		''
+	)
 })
 
 test('用途未知的自定义属性保留计算，具体属性仍可静态折叠', () => {

@@ -134,17 +134,23 @@ export function foldCalculations(value, property = '') {
 						continue
 					}
 					const result = evaluate(expression)
+					// Tailwind 的负排序和倒数网格线生成 calc(n * -1)，原生编译器要求整数。
+					const signedInteger = /^(?:order|grid-(?:column|row)(?:-start|-end)?)$/.test(
+						property
+					)
 					if (
 						result &&
 						// calc 的负值钳制和整数取整不能变成无效的裸声明。
 						!(
 							result.number < 0 &&
+							!signedInteger &&
 							!/^(?:margin(?:-|$)|top$|right$|bottom$|left$|inset(?:-|$)|translate$|text-indent$|letter-spacing$|word-spacing$)/.test(
 								property
 							)
 						) &&
 						!(
-							/^(?:z-index|order|column-count|orphans|widows)$/.test(property) &&
+							(signedInteger ||
+								/^(?:z-index|column-count|orphans|widows)$/.test(property)) &&
 							!Number.isInteger(result.number)
 						) &&
 						!(result.unit === '%' && /radius$/i.test(property))

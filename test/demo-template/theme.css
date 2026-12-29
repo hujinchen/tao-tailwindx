@@ -22,6 +22,8 @@
 	--demo-line: #dce3ed;
 	--demo-size: 112px;
 	--demo-space: 16px;
+	--demo-cols: 1fr 2fr;
+	--demo-rows: 2fr 1fr;
 	--demo-border: 4px;
 	--demo-radius: 16px;
 	--demo-font-size: 24px;

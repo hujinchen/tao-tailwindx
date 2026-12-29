@@ -12,6 +12,20 @@ import { createConditionContext, filterConditions } from '../src/conditions.mjs'
 const fixture = fileURLToPath(new URL('./demo-template/', import.meta.url))
 const catalogPath = fixture + 'pages/css/catalog.ts'
 
+function useVaporCompiler(t, version) {
+	const names = ['UNI_PLATFORM', 'UNI_APP_X', 'UNI_APP_X_DOM2', 'UNI_COMPILER_VERSION']
+	const previous = new Map(names.map((name) => [name, process.env[name]]))
+	t.after(() => {
+		for (const [name, value] of previous) {
+			if (value == null) delete process.env[name]
+			else process.env[name] = value
+		}
+	})
+	process.env.UNI_APP_X = 'true'
+	process.env.UNI_APP_X_DOM2 = 'true'
+	process.env.UNI_COMPILER_VERSION = version
+}
+
 async function readCatalog(platform) {
 	const source = filterConditions(
 		await readFile(catalogPath, 'utf8'),
@@ -228,6 +242,9 @@ test('示例可按工具类搜索，搜索后重置展示数量并能找到后�
 	)
 	home.query.value = 'shadow-lg'
 	assert.equal(home.groups.value[0].items[0].property, 'box-shadow')
+	home.query.value = 'grid-flow-col-dense'
+	assert.equal(home.groups.value[0].title, '网格布局')
+	assert.equal(home.groups.value[0].items[0].property, 'grid-auto-flow')
 	const detail = await run(
 		'pages/css/property.uvue',
 		'{demo, caseQuery, visibleCount, filteredCases, visibleCases}'
@@ -296,7 +313,13 @@ test('六端均可通过官方说明入口导航，并且只加载对应属性�
 			assert.equal(url.value, '', platform)
 		}
 		assert.equal(notices.length, 2)
-		for (const name of ['align-content', 'animation-fill-mode']) {
+		for (const name of [
+			'align-content',
+			'animation-fill-mode',
+			'grid-column',
+			'gap',
+			'caret-color'
+		]) {
 			const destination = runInNewContext(link[1], { demo: { property: name } })
 			const target = new URL(destination, 'https://demo.example')
 			assert.equal(target.pathname, '/' + route.path)
@@ -307,12 +330,53 @@ test('六端均可通过官方说明入口导航，并且只加载对应属性�
 	}
 })
 
-test('官方 CSS 目录中的 110 项属性均可导航，示例 class 在六端生成对应声明', async (t) => {
-	const previous = process.env.UNI_PLATFORM
-	t.after(() => {
-		if (previous == null) delete process.env.UNI_PLATFORM
-		else process.env.UNI_PLATFORM = previous
+test('旧版 App 不生成 Grid 或间距预览，5.39 仅保留可编译的光标颜色', async (t) => {
+	useVaporCompiler(t, '5.39')
+	process.env.UNI_PLATFORM = 'app-android'
+	const demos = await readCatalog('app-android')
+	const names = demos.flatMap((demo) => demo.cases.map((sample) => sample.className))
+	assert.ok(names.includes('caret-red-500'))
+	for (const name of ['grid', 'grid-cols-3', 'gap-8', '[caret-color:auto]'])
+		assert.ok(!names.includes(name), name)
+	const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css' })
+	const classes = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-important-class')
+	const file = fixture + 'pages/css/property.uvue'
+	const result = await classes.transform(await readFile(file, 'utf8'), file)
+	const style = result.code.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1]
+	postcss.parse(style).walkDecls((decl) => {
+		assert.doesNotMatch(
+			decl.prop,
+			/^(?:grid-.+|(?:row-|column-)?gap|order|justify-self|justify-items)$/
+		)
 	})
+})
+
+test('App Vapor 5.41 的 @apply 保留 Grid 布局并展开负网格线和排序', async (t) => {
+	useVaporCompiler(t, '5.41')
+	process.env.UNI_PLATFORM = 'app-android'
+	const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css' })
+	const apply = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-apply-fallback')
+	const result = await apply.transform(
+		'.stage { @apply grid grid-cols-3 gap-8; } .item { @apply -col-start-2 -row-end-1 -order-1 justify-self-start; }',
+		fixture + 'pages/css/property.uvue?vue&type=style&index=0&lang.css'
+	)
+	const declarations = {}
+	postcss.parse(result.code).walkDecls((decl) => {
+		declarations[decl.prop] = decl.value
+	})
+	assert.deepEqual(declarations, {
+		'display': 'grid',
+		'grid-template-columns': 'repeat(3, minmax(0, 1fr))',
+		'gap': '8px',
+		'grid-column-start': '-2',
+		'grid-row-end': '-1',
+		'order': '-1',
+		'justify-self': 'start'
+	})
+})
+
+test('官方 CSS 目录中的 130 项属性均可导航，示例 class 在六端生成对应声明', async (t) => {
+	useVaporCompiler(t, '5.41')
 	const pagesFile = fixture + 'pages.json'
 	// pages.json 保留 uni-app 条件注释，按 Web 分支预处理后核对公共路由。
 	const routes = JSON.parse(
@@ -333,8 +397,12 @@ test('官方 CSS 目录中的 110 项属性均可导航，示例 class 在六端
 	]) {
 		process.env.UNI_PLATFORM = platform
 		const demos = await readCatalog(platform)
-		assert.equal(demos.length, 110)
-		assert.equal(new Set(demos.map((demo) => demo.property)).size, 110)
+		assert.equal(demos.length, 130)
+		assert.equal(new Set(demos.map((demo) => demo.property)).size, 130)
+		const grid = demos.filter((demo) => demo.category === '网格布局')
+		assert.equal(grid.length, 16)
+		for (const demo of grid)
+			assert.equal(demo.cases.length > 0, !platform.startsWith('mp-'), demo.property)
 		if (platform === 'web') assert.ok(demos.flatMap((demo) => demo.cases).length >= 350)
 		const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css', utsRenameRetry: false })
 		const classes = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-important-class')
@@ -458,21 +526,12 @@ test('App 预览条件由配套 SDK 保留为响应式分支，不会编译为�
 		t.skip('设置 UNIAPPX_TEST_VAPOR_COMPILER 和 NODE_PATH 为 HV 或 HX 对应的配套 SDK 路径')
 		return
 	}
-	const previous = new Map(
-		['UNI_PLATFORM', 'UNI_APP_X', 'UNI_APP_X_DOM2'].map((name) => [name, process.env[name]])
-	)
-	t.after(() => {
-		for (const [name, value] of previous) {
-			if (value == null) delete process.env[name]
-			else process.env[name] = value
-		}
-	})
-	Object.assign(process.env, {
-		UNI_PLATFORM: 'app-android',
-		UNI_APP_X: 'true',
-		UNI_APP_X_DOM2: 'true'
-	})
 	const sdkRequire = createRequire(compilerPath)
+	useVaporCompiler(
+		t,
+		sdkRequire('@dcloudio/vite-plugin-uni/package.json')['uni-app'].compilerVersion
+	)
+	process.env.UNI_PLATFORM = 'app-android'
 	// 与 SDK CLI 一样初始化别名和原生标签规则，避免把 button 等框架组件误作原生节点。
 	sdkRequire('@dcloudio/uni-cli-shared/dist/alias')
 	const compiler = sdkRequire(compilerPath)
@@ -497,6 +556,7 @@ test('App 预览条件由配套 SDK 保留为响应式分支，不会编译为�
 		inline: true,
 		bindingMetadata: {
 			demo: 'setup-ref',
+			isGridItem: 'setup-ref',
 			isFlexPreview: 'setup-ref',
 			isPaintPreview: 'setup-ref'
 		},
@@ -512,6 +572,8 @@ test('App 预览条件由配套 SDK 保留为响应式分支，不会编译为�
 	assert.deepEqual(warnings, [])
 	assert.match(result.code, /toSharedDataBoolean\(isFlexPreview\.value\)/)
 	assert.match(result.code, /toSharedDataBoolean\(isPaintPreview\.value\)/)
+	if (Number.parseFloat(process.env.UNI_COMPILER_VERSION) >= 5.41)
+		assert.match(result.code, /isGridItem\.value/)
 	assert.doesNotMatch(result.code, /createSharedDataIf\(\(\) => false/)
 })
 
@@ -524,15 +586,7 @@ test('演示工程的全局主题与页面 CSS 可由 HV 或 HX 配套 SDK 编�
 	const sdkRequire = createRequire(compilerPath)
 	const compiler = sdkRequire(compilerPath)
 	const version = sdkRequire('@dcloudio/vite-plugin-uni/package.json')['uni-app'].compilerVersion
-	const previous = process.env.UNI_PLATFORM
-	const previousVersion = process.env.UNI_COMPILER_VERSION
-	t.after(() => {
-		if (previous == null) delete process.env.UNI_PLATFORM
-		else process.env.UNI_PLATFORM = previous
-		if (previousVersion == null) delete process.env.UNI_COMPILER_VERSION
-		else process.env.UNI_COMPILER_VERSION = previousVersion
-	})
-	process.env.UNI_COMPILER_VERSION = version
+	useVaporCompiler(t, version)
 	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
 		process.env.UNI_PLATFORM = platform
 		const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css', utsRenameRetry: false })
@@ -587,14 +641,37 @@ test('演示工程的全局主题与页面 CSS 可由 HV 或 HX 配套 SDK 编�
 					`${platform}: ${page}`
 				)
 				if (page !== 'pages/css/property.uvue') continue
+				const nativeRules = new Map(
+					parsed.decoded.sections
+						.flatMap((section) => section.rules)
+						.filter((rule) => rule.kindName === 'StyleRule')
+						.map((rule) => [rule.name, rule])
+				)
+				if (Number.parseFloat(version) >= 5.41) {
+					for (const demo of await readCatalog(platform)) {
+						for (const sample of demo.cases) {
+							if (
+								!sample.grid &&
+								!['grid', 'grid-item', 'spacing-gap', 'caret'].includes(demo.kind)
+							)
+								continue
+							const rule = nativeRules.get(toSafeClassName(sample.className))
+							const properties =
+								demo.property === 'gap'
+									? ['row-gap', 'column-gap']
+									: [demo.property.replace(/^grid-(row|column)-gap$/, '$1-gap')]
+							for (const property of properties)
+								assert.ok(
+									rule?.declarations.some(
+										(decl) => decl.propertyName === property
+									),
+									`${platform}: ${sample.className} 未保留原生 ${property}`
+								)
+						}
+					}
+				}
 				// 变量简写即使编译无报错也可能无法播放，必须核对原生长属性的具体值。
-				const animation = parsed.decoded.sections
-					.flatMap((section) => section.rules)
-					.find(
-						(rule) =>
-							rule.kindName === 'StyleRule' &&
-							rule.name === toSafeClassName('animate-(--animate-demo)')
-					)
+				const animation = nativeRules.get(toSafeClassName('animate-(--animate-demo)'))
 				assert.ok(animation, platform)
 				const animationValues = Object.fromEntries(
 					animation.declarations.map((node) => [node.propertyName, node.value])
