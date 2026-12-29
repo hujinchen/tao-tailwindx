@@ -55,7 +55,7 @@ npm publish ./demo-output/tailwind-uniappx-demo/tao-tailwindx-<版本>.tgz --acc
 核对预检输出的包名、版本与文件列表，再发布同一个已验收的安装包：
 
 ```bash
-npm publish ./demo-output/tailwind-uniappx-demo/tao-tailwindx-<版本>.tgz --access public --registry=https://registry.npmjs.org/
+npm publish
 npm view tao-tailwindx@<版本> version --registry=https://registry.npmjs.org/
 npm view tao-tailwindx dist-tags --json --registry=https://registry.npmjs.org/
 ```
