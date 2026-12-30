@@ -10,7 +10,7 @@ import { installUtsRenameRetry } from './uts-rename-retry.mjs'
 import { profilePlugins } from './profile.mjs'
 import { createClassNameRegistry, decodeCssClassName, toSafeClassName } from './class-name.mjs'
 import { normalizeClassValues } from './class-values.mjs'
-import { createConditionContext, filterConditions } from './conditions.mjs'
+import { createConditionContext, filterConditions, isAppVapor541 } from './conditions.mjs'
 import { themeValuesPlugin } from './theme-values.mjs'
 import {
 	appendLocalStyleRules,
@@ -43,6 +43,7 @@ import {
  */
 export function uniAppXTailwind(options = {}) {
 	const platform = detectPlatform()
+	const conditionContext = createConditionContext(platform)
 	const isWebPlatform = platform === 'web' || platform === 'h5'
 	const supportsDarkVariant = isWebPlatform || platform.startsWith('mp-')
 	let resolverContext = null
@@ -53,7 +54,8 @@ export function uniAppXTailwind(options = {}) {
 		return result
 	}
 	const config = {
-		conditionContext: createConditionContext(platform),
+		conditionContext,
+		nativeMedia: isAppVapor541(conditionContext),
 		customAttributes: options.customAttributes ?? {},
 		componentLocalStyles: options.componentLocalStyles ?? true,
 		utsRenameRetry: options.utsRenameRetry ?? false,
@@ -481,12 +483,14 @@ export function uniAppXTailwind(options = {}) {
 				)
 				const arbitraryCandidates = [...new Set([...arbitraryByApply.values()].flat())]
 				if (staticApplies.length > 0) {
+					// 只有断点变体时 Tailwind 会把探针移到 @media 内，临时声明将其留在顶层。
+					const anchor = config.nativeMedia ? '--tw-apply-anchor: 0;' : ''
 					const result = await compile(
 						reference +
 							[
 								...staticApplies.map(
 									(apply, index) =>
-										`.__tailwind_apply_${index} { @apply ${apply}; }`
+										`.__tailwind_apply_${index} { ${anchor} @apply ${apply}; }`
 								),
 								...arbitraryCandidates.map(
 									(candidate, index) =>
@@ -520,6 +524,7 @@ export function uniAppXTailwind(options = {}) {
 									(preserveDeclarations.get(key) ?? 0) + count
 								)
 						const rule = rules.get(`.__tailwind_apply_${index}`)
+						if (anchor) rule.first.remove()
 						const sanitized = sanitize(
 							postcss.root({ nodes: rule ? [rule.clone()] : [] }),
 							{ ...config, preserveDeclarations },
@@ -527,19 +532,22 @@ export function uniAppXTailwind(options = {}) {
 						)
 						declarationsByApply.set(
 							apply,
-							sanitized.first?.nodes?.map((node) => `${node.toString()};`).join('') ??
-								''
+							sanitized.first?.nodes
+								?.map((node) => node.toString() + (node.nodes ? '' : ';'))
+								.join('') ?? ''
 						)
 					}
 					for (const rule of rules.values()) rule.remove()
 					collectKeyframes(sanitize(result.root, config, id))
 				}
 				let output = css
+				let hasApplyMedia = false
 				for (const node of applies.reverse()) {
 					const apply = node.params
 					if (apply.includes('#{') || apply.includes('$')) continue
 
 					let declarations = declarationsByApply.get(apply)
+					if (config.nativeMedia && declarations.includes('@media')) hasApplyMedia = true
 					// Sass 保护仅作用于 @apply 生成片段，手写声明不参与。
 					if (isWebPlatform && /lang[.=]s[ac]ss(?:&|$)/.test(id)) {
 						declarations = declarations.replace(
@@ -553,6 +561,11 @@ export function uniAppXTailwind(options = {}) {
 						output.slice(node.source.end.offset)
 				}
 				output = output.replace(/^@reference\s+[^;]+;\s*/m, '')
+				if (hasApplyMedia) {
+					const root = scssParser.parse(output, { from: id })
+					liftNativeMedia(root)
+					output = root.toString(scssParser.stringify)
+				}
 				if (keyframes.size > 0) output += '\n' + [...keyframes.values()].join('\n')
 				config.applyKeyframes.set(moduleKey, keyframeNames)
 				const result = {
@@ -801,10 +814,8 @@ async function normalizeTailwindAnimations(root, config) {
 function tailwindCalculations(root, config) {
 	if (!config.nativeCss) return root
 	const sources = new Map()
-	root.walkDecls((declaration) => {
-		if (!/calc\(|3\.40282e38/i.test(declaration.value)) return
-		const source = declaration.source
-		if (source?.start?.offset == null || source.end?.offset == null) return
+	const generated = ({ source }) => {
+		if (source?.start?.offset == null || source.end?.offset == null) return false
 		const css = source.input.css
 		if (!sources.has(css)) {
 			const ranges = []
@@ -814,17 +825,53 @@ function tailwindCalculations(root, config) {
 			})
 			sources.set(css, ranges)
 		}
-		if (
-			sources
-				.get(css)
-				.some(
-					([start, end]) => source.start.offset >= start && source.end.offset <= end + 1
+		return sources
+			.get(css)
+			.some(([start, end]) => source.start.offset >= start && source.end.offset <= end + 1)
+	}
+	if (config.nativeMedia)
+		root.walkAtRules('media', (node) => {
+			// App 宽度查询只接受 px。仅换算 Tailwind 断点和 container 对应的最大宽度。
+			const match = node.params.match(/^\(width (>=|<) (\d*\.?\d+)rem\)$/)
+			if (!match || !generated(node)) return
+			const px = `${Number(match[2]) * 16}px`
+			node.params = `(width ${match[1]} ${px})`
+			node.walkDecls('max-width', (decl) => {
+				if (decl.value !== match[2] + 'rem') return
+				const { input, start, end } = decl.source
+				const selector = decl.parent.selector ?? decl.parent.parent.selector ?? ''
+				// @apply 的来源是候选本身，不能连带转换 sm:max-w-[40rem] 等任意值。
+				const container = /(?:^|[.:])!?container!?$/
+				if (
+					container.test(decodeCssClassName(selector)) ||
+					container.test(input.css.slice(start.offset, end.offset))
 				)
-		) {
+					decl.value = px
+			})
+		})
+	root.walkDecls((declaration) => {
+		if (/calc\(|3\.40282e38/i.test(declaration.value) && generated(declaration)) {
 			declaration.value = foldCalculations(declaration.value, declaration.prop)
 		}
 	})
 	return root
+}
+
+// App 支持 @media 内嵌选择器，不能把 @media 直接写在选择器内。
+function liftNativeMedia(root) {
+	const queries = []
+	root.walkAtRules('media', (node) => queries.push(node))
+	for (const media of queries) {
+		const rule = media.parent
+		if (rule.type !== 'rule') continue
+		// 在原位置拆分，保留 @apply 前后声明的级联顺序。
+		if (rule.first !== media)
+			rule.cloneBefore({ nodes: [] }).append(rule.nodes.slice(0, rule.index(media)))
+		const inner = rule.clone({ nodes: [] }).append(media.nodes)
+		media.append(inner)
+		rule.before(media)
+		if (!rule.nodes.length) rule.remove()
+	}
 }
 
 /** 使待处理请求失效；成功结果保留到源码比较完成，避免纯逻辑修改重编译。 */
@@ -1360,6 +1407,7 @@ function collectGeneratedClassNames(root, config) {
 		},
 		config.entry
 	)
+	if (config.nativeMedia) liftNativeMedia(sanitized)
 	const classNames = new Set()
 	const compiledRules = new Map()
 	const utilityRules = new Map()

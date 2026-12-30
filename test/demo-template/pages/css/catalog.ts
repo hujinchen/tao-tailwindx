@@ -1111,14 +1111,14 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: '100%',
 				className: 'min-w-full',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			// #ifdef WEB
 			{
 				value: '50%',
 				className: 'min-w-1/2',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			{ value: 'var(--demo-size)', className: 'min-w-(--demo-size)', note: '约束尺寸变量' },
@@ -1162,14 +1162,14 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: '100%',
 				className: 'max-w-full',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			// #ifdef WEB
 			{
 				value: '50%',
 				className: 'max-w-1/2',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			{ value: 'var(--demo-size)', className: 'max-w-(--demo-size)', note: '约束尺寸变量' },
@@ -1213,14 +1213,14 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: '100%',
 				className: 'min-h-full',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			// #ifdef WEB
 			{
 				value: '50%',
 				className: 'min-h-1/2',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			{ value: 'var(--demo-size)', className: 'min-h-(--demo-size)', note: '约束尺寸变量' },
@@ -1254,14 +1254,14 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: '100%',
 				className: 'max-h-full',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			// #ifdef WEB
 			{
 				value: '50%',
 				className: 'max-h-1/2',
-				note: '仅 Web；App min/max 尺寸只支持数字和 px'
+				note: '此示例仅在 Web 展示，App Vapor 5.41+ 也支持百分比'
 			},
 			// #endif
 			{ value: 'var(--demo-size)', className: 'max-h-(--demo-size)', note: '约束尺寸变量' },
@@ -1616,7 +1616,7 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: 'var(--color-red-500)',
 				className: 'md:text-red-500',
-				note: '视口达到默认 md 断点 48rem 后生效；App 会过滤该媒体查询'
+				note: '视口达到默认 md 断点 48rem 后生效，App Vapor 5.41+ 对应 768px'
 			},
 			{
 				value: 'var(--color-blue-500)',

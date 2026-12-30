@@ -151,9 +151,9 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 | 项目            | Web                               | App / 小程序                                                                                 |
 | --------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
 | 入口的 `:root`  | 5.41+ Vapor 保留，其余转为 `page` | 5.41+ 保留，旧版转为 `page`                                                                  |
-| 媒体查询        | 保留                              | 小程序保留；App 仅保留明暗配色查询                                                           |
+| 媒体查询        | 保留                              | 小程序保留，App 保留明暗配色查询，App Vapor 5.41+ 还保留视口、分辨率和输入设备查询           |
 | 原生声明与变量  | 保留浏览器原生形式                | 清理 `content`、`resize`、`@property` 和 `display: block/table` 等输出，适配颜色与部分计算值 |
-| `display: grid` | 保留                              | App Vapor 5.41+ 保留，其他情况继续过滤                                                       |
+| `display: grid` | 保留                              | 微信和支付宝小程序、App Vapor 5.41+ 保留，其他情况继续过滤                                   |
 | 动画            | 保留                              | 保留关键帧与动画声明，按目标 SDK 和节点支持范围验收                                          |
 
 `@layer` 会展开，明显非法的 `#...` 占位值会删除；合法任意值继续处理。Tailwind 优化全端关闭，避免改写已适配的声明形式。
@@ -171,7 +171,20 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 
 - App Vapor 5.41+ 把 `justify-self-start`、`justify-self-end` 的 `flex-start`、`flex-end` 转成 `start`、`end`。负网格线和负排序（如 `-col-start-2`、`-order-1`）在非 Web 端展开为静态整数。Web 保留 Tailwind 原始输出。
 - App 用 `grid-cols-*`、`grid-rows-*` 分别指定轨道，用 `col-*`、`row-*` 定位。避免 `grid-template-areas`、`grid-area`、`subgrid`、`min-content`、`repeat(auto-fit, …)`、`repeat(auto-fill, …)` 和轨道值 `none`。App 不支持 `inline-grid`。
-- 旧版、未识别版本、非 Vapor App 和小程序仍过滤 `display: grid`。其他网格声明不会自动转为 Flex。跨端项目可用 `#if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)` 包裹网格示例与对应的 class 数据。
+- 微信、支付宝小程序的 `grid` 和 `@apply grid` 均保留 `display: grid`，无需手写同名样式。小程序的布局能力取决于渲染引擎，微信 Skyline 需单独验证。
+- 其他小程序、旧版或版本未知的 App、非 Vapor App 仍过滤 `display: grid`。其他网格声明不会自动转为 Flex。跨端项目可用 `#if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)` 包裹网格示例与对应的 class 数据。
+
+### 响应式断点
+
+```vue
+<view class="w-1/2 sm:w-1/3 md:w-1/4"></view>
+```
+
+App Vapor 5.41+ 按页面可用视口宽度匹配。以上示例默认占一半，达到 640px 后占三分之一，达到 768px 后占四分之一。`@apply w-1/2 sm:w-1/3 md:w-1/4` 也会生成对应的媒体查询。
+
+- App 的宽高查询只支持 `px`，零可省略单位。插件仅在 App Vapor 5.41+ 将 Tailwind 生成的 `rem` 宽度断点及 `container` 对应的最大宽度按 `1rem = 16px` 换算。自定义断点建议统一使用 `px`。Web 和小程序保留原查询。
+- App Vapor 5.41+ 还可查询方向、宽高比、分辨率和指针能力。查询条件不支持 `var()`、`env()` 和 `calc()`。`hover:` 等伪类选择器仍受 `strict` 限制。旧版、版本未知和非 Vapor App 仅保留明暗配色查询。
+- App 的 `:root` 变量只能随明暗配色切换。按视口覆盖变量请用 `page`。详见 [DCloud 媒体查询说明](https://doc.dcloud.net.cn/uni-app-x/css/common/at-rules.html#media)。
 
 ### 全局变量与页面覆盖
 
@@ -202,7 +215,7 @@ calc(var(--spacing) * 4)       → 保留
 1rem                          → 保留原单位
 ```
 
-不跨单位换算；残留变量、未知函数、除零或非有限结果时保留整个表达式。自定义属性中的计算保留原值，只有内联到具体属性且符合条件时才参与折叠。
+除上文的[响应式断点](#响应式断点)适配外，不跨单位换算。残留变量、未知函数、除零或非有限结果时保留整个表达式。自定义属性中的计算保留原值，只有内联到具体属性且符合条件时才参与折叠。
 
 `calc(infinity * 1px/rpx)` 和对应单位的 `3.40282e38` 特殊值在具体属性上转为 `9999px/rpx`；这是特殊兼容处理，自定义属性不参与。Web 保留原计算，仅在 SCSS 编译前保护 Sass 无法解析的 infinity 写法。
 

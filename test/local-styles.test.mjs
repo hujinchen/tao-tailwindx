@@ -1045,6 +1045,60 @@ test('跨端静态 v-bind 和别名 PT 均按 SFC 局部生成', async (t) => {
 	}
 })
 
+test('微信与支付宝的局部工具类、全局模式和 @apply 均保留 Grid', async (t) => {
+	const page = '<template><view class="grid grid-cols-3 gap-8" /></template>'
+	const fixture = await createFixture(t, { page, theme: '@theme inline { --spacing: 1px; }' })
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const local = getPlugins(fixture.entry, {}, platform)
+		const global = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app, fixture.directory)
+		const applied = await local.apply.transform(
+			'.stage { @apply grid grid-cols-3 gap-8; }',
+			`${fixture.page}?vue&type=style&index=0&lang.css`
+		)
+		for (const css of [transformed.code, app.css, applied.code]) {
+			assert.match(css, /\.(?:grid|stage)\s*\{[^}]*display:\s*grid\b/, platform)
+			assert.match(css, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/, platform)
+			assert.match(css, /gap:\s*8px/, platform)
+		}
+	}
+})
+
+test('App Vapor 5.41 的局部和全局断点保留比例宽度、自定义断点和组合条件', async (t) => {
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const page =
+		'<template><view class="w-1/2 sm:w-1/3 md:w-1/4 lg:grid sm:max-md:flex container motion-reduce:hidden" /></template>'
+	const fixture = await createFixture(t, { page, theme: '@theme { --breakpoint-lg: 960px; }' })
+	const local = getPlugins(fixture.entry, {}, 'app-android')
+	const global = getPlugins(fixture.entry, { componentLocalStyles: false }, 'app-android')
+	const transformed = await local.classes.transform(page, fixture.page)
+	const app = await compileApp(global.app, fixture.app, fixture.directory)
+	for (const css of [transformed.code.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1], app.css]) {
+		const rules = new Map()
+		postcss.parse(css).walkRules((rule) => {
+			if (rule.selector === '.container') return
+			rules.set(rule.selector, [rule.parent.params, rule.first.value])
+		})
+		assert.deepEqual(rules.get('.sm-w-1-3'), ['(width >= 640px)', '33.333333%'])
+		assert.deepEqual(rules.get('.md-w-1-4'), ['(width >= 768px)', '25%'])
+		assert.deepEqual(rules.get('.lg-grid'), ['(width >= 960px)', 'grid'])
+		assert.match(
+			css,
+			/@media\s*\(width >= 640px\)\s*\{[^@]*@media\s*\(width < 768px\)\s*\{\s*\.sm-max-md-flex/
+		)
+		assert.match(
+			css,
+			/@media\s*\(width >= 640px\)\s*\{\s*\.container\s*\{\s*max-width:\s*640px/
+		)
+		assert.doesNotMatch(css, /prefers-reduced-motion|motion-reduce-hidden/)
+	}
+})
+
 test('局部规则沿用 Tailwind 覆盖顺序，媒体条件完整保留', async (t) => {
 	for (const platform of ['web', 'mp-weixin', 'mp-alipay', 'app-android']) {
 		const fixture = await createFixture(t, {

@@ -10,6 +10,32 @@
 
 源码仓库中先执行 `pnpm run test:package`，生成可运行的 `demo-output/tailwind-uniappx-demo/`。不要直接运行缺少 `package.json` 的模板目录。
 
+## 复现 0.6.0 的 8 个问题
+
+局部模式（默认）把工具类写进使用它的页面或组件。全局模式（`componentLocalStyles: false`）把工具类集中写进 `App.uvue` 的公共样式，组件隔离仍然生效。第 1 项自动对照两种配置，无需修改 `vite.config.js`。
+
+在已安装依赖的示例工程根目录打开终端，使用 Node.js 22.13+ 运行。也可在源码仓库根目录直接执行 `node test/demo-template/reproduce.mjs`，此时检查的是当前源码。
+
+```sh
+node reproduce.mjs       # 依次演示全部问题
+node reproduce.mjs 1     # 只看全局模式，数字可换成 1 到 8
+```
+
+每项先打印预期行为，再打印实际生成的样式或文件内容。看到下表中的现象才表示复现。脚本只在独立临时目录里写入用例，结束后清理。**第 4 项切勿改用自己的主题文件测试。**
+
+| 编号 | 操作与观察点                                                             | 0.6.0 的异常表现                                        |
+| ---- | ------------------------------------------------------------------------ | ------------------------------------------------------- |
+| 1    | 对比 Android 的页面和 App 样式，模板把两条网格工具类放在 `#ifdef WEB` 内 | 仅全局模式产生 `inline-grid` 和 `subgrid`，原生编译报错 |
+| 2    | App 的间距基数设为 2px，Web 设为 3px，对比模板和 `@apply` 的 `p-8`       | App 模板是 16px，`@apply` 却是 24px                     |
+| 3    | Page 只写自定义类 `w-50-percent`，再新增使用 `w-[50%]` 的 Card           | Page 凭空多出 `width: 50%`                              |
+| 4    | 在不区分大小写的文件系统里，用临时 `Probe.css` 输入，向 `probe.css` 导出 | 原 CSS 首行变成生成的 TypeScript 注释                   |
+| 5    | 无 style 的页面使用 `bg-brand`，启动后新增主题色，对比热更新和重启       | 热更新的选择器缺少重启后出现的 `[data-v-…]`             |
+| 6    | 比较 `@theme` 和 `@theme inline` 中颜色别名的 `@apply bg-brand/50`       | 普通 `@theme` 的 `.box` 丢失 0.5 透明度，有嵌套变量警告 |
+| 7    | 比较 `bg-[#ff0000]/50` 与 `bg-[#ff000080]/50`                            | 后者保留 `color-mix()`，Android 编译报错                |
+| 8    | 模板只写 `v-if="!filter"`                                                | 多出 `.-filter` 样式，Android 编译警告                  |
+
+第 1、6、7、8 项调用 Android 原生 CSS 编译器，第 5 项启动本机 Vite 和 Vue 插件，等待真实热更新后重启。脚本优先读取 `UNIAPPX_TEST_VITE_IMPORT`，否则查找用户目录下的 HBuilder V 扩展。使用 HX 时，可将此环境变量设为对应 SDK 的 `plugins/uniapp-cli-vite/node_modules/vite/dist/node/index.js` 绝对路径。请使用 5.41 配套 SDK。找不到 SDK 时只展示按 5.41 生成的 CSS，跳过原生编译与第 5 项。以上检查不含真机运行。
+
 ## 查看与维护
 
 - 首页支持按 CSS 属性名、中文用途、分类或完整 Tailwind 写法搜索，例如 `text-red-500`、`shadow-lg`。
@@ -69,7 +95,7 @@
 | HarmonyOS（Vapor 5.41+）     |    864 |
 | 微信小程序 / 支付宝小程序    |    741 |
 
-**网格布局**　[App Vapor 5.41 起支持 Grid](https://doc.dcloud.net.cn/uni-app-x/css/display.html)。示例使用 `#if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)` 筛选工具类和预览。旧版 App 和小程序保留属性说明入口，不生成网格预览。`inline-grid`、`subgrid`、轨道值 `none`、`min-content` 与 `repeat(auto-fit, …)` 只在 Web 演示。App 5.41+ 将 `justify-self-start/end` 对应的 `flex-start/end` 转为 `start/end`，负网格线和负排序展开为整数。
+**网格布局**　[App Vapor 5.41 起支持 Grid](https://doc.dcloud.net.cn/uni-app-x/css/display.html)。示例使用 `#if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)` 筛选工具类和预览。旧版 App 和小程序保留属性说明入口，不生成网格预览。插件在微信和支付宝小程序也保留 `grid` 和 `@apply grid`。`inline-grid`、`subgrid`、轨道值 `none`、`min-content` 与 `repeat(auto-fit, …)` 只在 Web 演示。App 5.41+ 将 `justify-self-start/end` 对应的 `flex-start/end` 转为 `start/end`，负网格线和负排序展开为整数。
 
 **间距与光标**　官方标注 [column-gap](https://doc.dcloud.net.cn/uni-app-x/css/column-gap.html) 从 5.32、[row-gap](https://doc.dcloud.net.cn/uni-app-x/css/row-gap.html) 与 [gap](https://doc.dcloud.net.cn/uni-app-x/css/gap.html) 从 5.33、[caret-color](https://doc.dcloud.net.cn/uni-app-x/css/caret-color.html) 从 5.36 支持 App Vapor。HX 5.39 的原生编译器会对行列间距报警，并拒绝光标颜色 `auto`。因此 App 间距与光标 `auto` 预览从 5.41 开启，其他光标颜色从 5.36 开启。小程序暂不展示这组示例。
 
@@ -86,9 +112,9 @@ transition-timing-function: var(--tw-ease, cubic-bezier(0.4, 0, 0.2, 1));
 
 可搭配 `duration-300 ease-linear` 改为 300ms 匀速过渡。运行时修改 `--default-transition-*` 不会改变已展开的值。依赖 `var()` 或 `env()` 的动态默认值会保留原样，HV 5.41 仍可能提示嵌套回退警告。Web 和小程序不做上述单层阴影和过渡回退转换。
 
-App 的 min/max 尺寸不接受百分比，默认命名字间距使用的 em 也不直接支持，相关示例仅 Web 展示。App 移除背景模糊使用 `[backdrop-filter:none]`；`backdrop-blur-none` 的空变量组合只在 Web 展示。
+App Vapor 5.41+ 支持百分比 min/max 宽高。模板中的百分比 min/max 尺寸与默认命名字间距示例仅在 Web 展示。App 移除背景模糊使用 `[backdrop-filter:none]`；`backdrop-blur-none` 的空变量组合只在 Web 展示。
 
-Tailwind 的分栏、滤镜、遮罩等不能只根据工具类名称判断为原生支持；`space-*`、`divide-*`、`hover:`、`focus:`、`group-*`、`peer-*` 等生成复杂选择器的写法还受插件默认 strict 过滤限制，本模板没有把它们当作已支持的实例。`md:` 等断点在 Web 保留媒体查询，不能作为 App 的响应式示例；本模板的 `dark:` 示例也仅 Web 展示。
+Tailwind 的分栏、滤镜、遮罩等不能只根据工具类名称判断为原生支持；`space-*`、`divide-*`、`hover:`、`focus:`、`group-*`、`peer-*` 等生成复杂选择器的写法还受插件默认 strict 过滤限制，本模板没有把它们当作已支持的实例。模板仅在 Web 展示 `md:` 和 `dark:`。App Vapor 5.41+ 也可使用 `sm:`、`md:` 等断点，默认分别对应 640px、768px。
 
 已有 HBuilder V 5.33 配套 SDK 的原生 CSS 检查未保留 `lines`、`text-decoration-color`、`background-clip`、`letter-spacing: normal`、`color: currentColor`、`z-index: auto` 和角度渐变的有效声明。这些示例暂限制到 Web，并在属性说明中标出官方支持范围与当前编译边界。`lines` 在 Web 中用 `line-clamp-1` 到 `line-clamp-4` 工具类生成 `-webkit-line-clamp`，展示对应的多行截断效果。该记录仅对应实测 SDK，其他 HV 或 HX SDK 版本需分别验证。
 

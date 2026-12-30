@@ -58,14 +58,14 @@ test('保留非负属性的 calc 钳制和整数属性的取整语义', () => {
 	}
 })
 
-test('仅 5.41+ App Vapor 放行原生 Grid 并适配 justify-self，Web 保持原值', () => {
+test('微信、支付宝和 Web 保留 Grid，仅 App Vapor 5.41+ 改写 justify-self', () => {
 	const css = '.x { display: grid; justify-self: flex-end; }'
 	const app = { APP: true, VUE3_VAPOR: true, UNIVERSION: 5.41 }
 	for (const conditionContext of [
 		{ ...app, UNIVERSION: 5.39 },
 		{ ...app, UNIVERSION: 0 },
 		{ ...app, VUE3_VAPOR: false },
-		{ MP: true, UNIVERSION: 5.41 }
+		{ MP: true, MP_TOUTIAO: true, UNIVERSION: 5.41 }
 	]) {
 		assert.equal(
 			sanitize(css, { conditionContext }).toString(),
@@ -73,6 +73,10 @@ test('仅 5.41+ App Vapor 放行原生 Grid 并适配 justify-self，Web 保持�
 		)
 	}
 	assert.equal(sanitize(css, { nativeCss: false }).toString(), css)
+	for (const platform of ['MP_WEIXIN', 'MP_ALIPAY']) {
+		const conditionContext = { MP: true, [platform]: true }
+		assert.equal(sanitize(css, { conditionContext }).toString(), css)
+	}
 	assert.equal(
 		sanitize(css, { conditionContext: app }).toString(),
 		'.x { display: grid; justify-self: end; }'
@@ -404,7 +408,50 @@ test('所有平台都保留明暗配色方案媒体查询', () => {
 	}
 })
 
-test('仍移除响应式媒体查询', () => {
+test('旧版、未知版本和非 Vapor App 仍只保留明暗配色查询', () => {
+	const app = { APP: true, VUE3_VAPOR: true, UNIVERSION: 5.41 }
+	const css =
+		'@media (width >= 640px) { .wide { width: 50%; } }' +
+		'@media (prefers-color-scheme: dark) { .dark { color: white; } }'
+	for (const conditionContext of [
+		{ ...app, UNIVERSION: 5.39 },
+		{ ...app, UNIVERSION: 0 },
+		{ ...app, VUE3_VAPOR: false }
+	]) {
+		const output = sanitize(css, {
+			conditionContext,
+			preserveColorSchemeMedia: true
+		}).toString()
+		assert.doesNotMatch(output, /wide/)
+		assert.match(output, /prefers-color-scheme/)
+	}
+})
+
+test('App Vapor 5.41 保留视口和输入设备查询，继续清理不支持的条件和声明', () => {
+	const conditionContext = { APP: true, VUE3_VAPOR: true, UNIVERSION: 5.41 }
+	for (const query of [
+		'(min-width: 600px) and (orientation: landscape)',
+		'(400px <= height < 900px)',
+		'(aspect-ratio: 16/9), (min-resolution: 2dppx)',
+		'(any-pointer: coarse) or (hover: none)'
+	]) {
+		const css = `@media ${query} { .box { display: grid; resize: both; } }`
+		const result = sanitize(css, { conditionContext })
+		assert.equal(result.first?.params, query)
+		assert.equal(result.first.first.toString(), '.box { display: grid; }')
+	}
+	for (const query of ['print', '(prefers-reduced-motion: reduce)', '(width > var(--size))']) {
+		const css = `@media ${query} { .box { display: grid; } }`
+		assert.equal(sanitize(css, { conditionContext }).toString(), '')
+	}
+	const vars = sanitize('@media (width >= 640px) { :root { --n: 1; } page { --n: 2; } }', {
+		conditionContext
+	})
+	assert.equal(vars.first.nodes.length, 1)
+	assert.equal(vars.first.first.selector, 'page')
+})
+
+test('缺少平台上下文时仍移除响应式媒体查询', () => {
 	const output = sanitize('@media (width >= 40rem) { .sm-only { color: red; } }', {
 		preserveColorSchemeMedia: true
 	}).toString()

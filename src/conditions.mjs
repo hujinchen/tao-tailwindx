@@ -23,6 +23,10 @@ export function createConditionContext(platform) {
 	return context
 }
 
+export function isAppVapor541(context) {
+	return context?.APP && context.VUE3_VAPOR && context.UNIVERSION >= 5.41
+}
+
 /** 只解释条件表达式，不执行源码；比较、括号与逻辑运算按优先级求值。 */
 function evaluateCondition(expression, context) {
 	const tokens =

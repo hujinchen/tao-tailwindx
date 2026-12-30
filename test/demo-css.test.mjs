@@ -375,6 +375,29 @@ test('App Vapor 5.41 的 @apply 保留 Grid 布局并展开负网格线和排序
 	})
 })
 
+test('App Vapor 5.41 的 @apply 将断点移到选择器外，保留前后声明顺序', async (t) => {
+	useVaporCompiler(t, '5.41')
+	process.env.UNI_PLATFORM = 'app-android'
+	const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css' })
+	const apply = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-apply-fallback')
+	const result = await apply.transform(
+		'.item { @apply w-1/2 sm:w-1/3 md:w-1/4; padding: 4px; } .wide { @apply sm:grid; } .custom { @apply sm:max-w-[40rem]; }',
+		fixture + 'pages/css/property.uvue?vue&type=style&index=0&lang.css'
+	)
+	const rules = []
+	postcss.parse(result.code).walkRules((rule) => {
+		rules.push([rule.selector, rule.parent.params, rule.first.value])
+	})
+	assert.deepEqual(rules, [
+		['.item', undefined, '50%'],
+		['.item', '(width >= 640px)', '33.333333%'],
+		['.item', '(width >= 768px)', '25%'],
+		['.item', undefined, '4px'],
+		['.wide', '(width >= 640px)', 'grid'],
+		['.custom', '(width >= 640px)', '40rem']
+	])
+})
+
 test('官方 CSS 目录中的 130 项属性均可导航，示例 class 在六端生成对应声明', async (t) => {
 	useVaporCompiler(t, '5.41')
 	const pagesFile = fixture + 'pages.json'
@@ -622,6 +645,34 @@ test('演示工程的全局主题与页面 CSS 可由 HV 或 HX 配套 SDK 编�
 		}
 		const classes = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-important-class')
 		const apply = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-apply-fallback')
+		const responsive = await apply.transform(
+			'.tile { @apply w-1/2 sm:w-1/3 md:w-1/4; } .stage { @apply sm:grid; }',
+			fixture + 'pages/width.uvue?vue&type=style&index=0&lang.css'
+		)
+		const widths = await compiler.parseCss(responsive.code, {
+			platform,
+			output: 'bin',
+			emitDebugJson: true
+		})
+		assert.deepEqual(widths.messages, [], platform)
+		if (Number.parseFloat(version) >= 5.41) {
+			const { queries, rules } = widths.decoded.media
+			assert.deepEqual(
+				rules
+					.filter((rule) => rule.query < queries.queryRoots.length)
+					.map((rule) => [
+						rule.name,
+						queries.nodes[queries.queryRoots[rule.query]].value,
+						rule.declarations[0].propertyName
+					]),
+				[
+					['tile', 640, 'width'],
+					['tile', 768, 'width'],
+					['stage', 640, 'display']
+				],
+				platform
+			)
+		} else assert.doesNotMatch(responsive.code, /@media/)
 		for (const page of ['pages/index.uvue', 'pages/css/property.uvue']) {
 			const file = fixture + page
 			const result = await classes.transform(await readFile(file, 'utf8'), file)

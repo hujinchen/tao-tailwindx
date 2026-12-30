@@ -1,6 +1,7 @@
 import postcss from 'postcss'
 import { foldCalculations } from './calc.mjs'
 import { decodeCssClassName, toSafeClassName } from './class-name.mjs'
+import { isAppVapor541 } from './conditions.mjs'
 
 const unsupportedAtRules = new Set(['property', 'media', 'supports'])
 const unsupportedDeclarations = new Set([
@@ -73,6 +74,7 @@ export function sanitize(css, options = {}, from = undefined) {
 		injectAliasColorChannels(root, channelVariables, existingChannels)
 	}
 	const context = options.conditionContext
+	const appVapor541 = isAppVapor541(context)
 	sanitizeContainer(root, {
 		registerClassName: options.registerCssClassName,
 		channelVariables,
@@ -81,7 +83,8 @@ export function sanitize(css, options = {}, from = undefined) {
 		removeKeyframes: options.removeKeyframes ?? false,
 		removeAnimations: options.removeAnimations ?? false,
 		nativeCss: options.nativeCss ?? true,
-		allowGrid: context?.APP && context.VUE3_VAPOR && context.UNIVERSION >= 5.41,
+		appVapor541,
+		allowGrid: appVapor541 || context?.MP_WEIXIN || context?.MP_ALIPAY,
 		singleShadow: context?.APP ?? true,
 		colorVariablePatterns: options.colorVariables ?? [],
 		preserveMedia: options.preserveMedia ?? false,
@@ -109,13 +112,12 @@ function sanitizeContainer(container, config) {
 				else node.walkRules((frame) => sanitizeNestedDeclarations(frame, config))
 				continue
 			}
-			if (
-				name === 'media' &&
-				(config.preserveMedia ||
-					(config.preserveColorSchemeMedia && isColorSchemeMedia(node.params)))
-			) {
+			if (name === 'media' && supportsMedia(node.params, config)) {
 				node.params = normalizeTailwindValue(node.params, config)
-				if (node.nodes) sanitizeContainer(node, config)
+				// App 的 :root 只能依赖明暗配色，响应式覆盖应写在 page。
+				const responsive = config.appVapor541 && !isColorSchemeMedia(node.params)
+				if (node.nodes)
+					sanitizeContainer(node, responsive ? { ...config, responsive: true } : config)
 				if (!node.nodes?.length) node.remove()
 				continue
 			}
@@ -154,8 +156,9 @@ function sanitizeContainer(container, config) {
 					preserveValues: selector.includes('\\[') || selector.includes('\\]')
 				}
 			})
-			.filter(
-				({ selector, validationSelector }) =>
+			.filter(({ validationSelector }) => {
+				if (config.responsive && validationSelector === ':root') return false
+				return (
 					isRootSelector(validationSelector) ||
 					(config.preserveWebHosts &&
 						(validationSelector === 'uni-page-body' ||
@@ -163,7 +166,8 @@ function sanitizeContainer(container, config) {
 					!config.strict ||
 					isVaporClassSelector(validationSelector, config.allowEscapedSelectors) ||
 					(config.allowDarkVariantSelectors && isDarkVariantSelector(validationSelector))
-			)
+				)
+			})
 		if (allowedSelectors.length === 0) {
 			node.remove()
 			continue
@@ -206,6 +210,19 @@ function isRootSelector(selector) {
 
 function isColorSchemeMedia(params) {
 	return /^\(\s*prefers-color-scheme\s*:\s*(?:light|dark)\s*\)$/i.test(params.trim())
+}
+
+function supportsMedia(params, config) {
+	if (config.preserveMedia || (config.preserveColorSchemeMedia && isColorSchemeMedia(params)))
+		return true
+	if (!config.appVapor541) return false
+	// 只放行 5.41 支持的特性、枚举和单位，范围比较与逻辑组合由 SDK 解析。
+	const words = params.toLowerCase().match(/[a-z-]+/g)
+	return words?.every((word) =>
+		/^(?:(?:min-|max-)?(?:width|height|aspect-ratio|resolution)|orientation|portrait|landscape|(?:any-)?(?:pointer|hover)|none|coarse|fine|prefers-color-scheme|light|dark|px|dppx|x|dpi|dpcm|and|or|not)$/.test(
+			word
+		)
+	)
 }
 
 function sanitizeNestedDeclarations(container, config, preserveValues = false) {
@@ -270,11 +287,7 @@ function sanitizeNestedDeclarations(container, config, preserveValues = false) {
 		if (node.type === 'decl') {
 			sanitizeDeclaration(node, config, preserveValues)
 		} else if (node.type === 'atrule') {
-			if (
-				node.name.toLowerCase() === 'media' &&
-				!config.preserveMedia &&
-				!(config.preserveColorSchemeMedia && isColorSchemeMedia(node.params))
-			) {
+			if (node.name.toLowerCase() === 'media' && !supportsMedia(node.params, config)) {
 				node.remove()
 				continue
 			}
@@ -287,6 +300,7 @@ function sanitizeNestedDeclarations(container, config, preserveValues = false) {
 			}
 			node.params = normalizeTailwindValue(node.params, config)
 			if (node.nodes) sanitizeNestedDeclarations(node, config, preserveValues)
+			if (config.appVapor541 && node.name === 'media' && !node.nodes?.length) node.remove()
 		}
 	}
 }
@@ -323,7 +337,7 @@ function sanitizeDeclaration(declaration, config, preserveValues = false) {
 	// Web 支持浏览器原生属性与变量，不应用 App 兼容改写。
 	if (!config.nativeCss) return
 	// Tailwind 的 justify-self-start/end 输出 flex-*，App Grid 只接受 start/end。
-	if (config.allowGrid && declaration.prop === 'justify-self')
+	if (config.appVapor541 && declaration.prop === 'justify-self')
 		declaration.value = declaration.value.replace(/^flex-(start|end)$/, '$1')
 	// App 移除 @property 后仍需保留 Tailwind 的默认实线，同时允许其他 class 改写样式变量。
 	if (
