@@ -116,6 +116,27 @@ test('主题导出拒绝空配置和覆盖输入文件', () => {
 	}
 })
 
+test('主题导出按文件系统识别大小写，避免覆盖输入并识别原文件的变更', async (t) => {
+	const directory = mkdtempSync(join(tmpdir(), 'tailwind-theme-case-'))
+	t.after(() => rmSync(directory, { recursive: true, force: true }))
+	const input = join(directory, 'Theme.css')
+	const alias = join(directory, 'theme.css')
+	const source = ':root { --brand: #123456; }'
+	writeFileSync(input, source)
+	if (!existsSync(alias)) {
+		assert.doesNotThrow(() => themePlugin(input, alias))
+		return
+	}
+	assert.throws(() => themePlugin(input, alias).configResolved(), /不能覆盖/)
+	assert.equal(readFileSync(input, 'utf8'), source)
+	const output = join(directory, 'theme.ts')
+	const plugin = themePlugin(input, output)
+	plugin.configResolved()
+	writeFileSync(input, ':root { --brand: #abc; }')
+	plugin.watchChange(alias)
+	assert.equal((await readValues(output)).get('light::root:--brand'), '#abc')
+})
+
 test('主题导出拒绝无法表达的条件和空变量，失败时保留已有产物', () => {
 	const directory = mkdtempSync(join(tmpdir(), 'tailwind-theme-invalid-'))
 	try {

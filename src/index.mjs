@@ -14,6 +14,7 @@ import { createConditionContext, filterConditions, isAppVapor541 } from './condi
 import { themeValuesPlugin } from './theme-values.mjs'
 import {
 	appendLocalStyleRules,
+	collectInactiveCandidates,
 	collectLocalStyles,
 	collectSourceCache,
 	getLocalStyleTargetIndex,
@@ -235,7 +236,7 @@ export function uniAppXTailwind(options = {}) {
 					if (!invalidateForSourceChange(config, file)) return
 					const affected = collectAffectedStyleModules(config, server, file)
 					if (config.componentLocalStyles) await compileEntry(config)
-					for (const module of new Set([
+					for (const module of hotStyleTargets(config, [
 						...affected,
 						...collectAffectedStyleModules(config, server, file),
 						...collectAppStyleModules(server)
@@ -319,7 +320,11 @@ export function uniAppXTailwind(options = {}) {
 							)
 						)
 				)
-				return [...new Set([...modules, ...localStyleModules, ...appStyleModules])]
+				return hotStyleTargets(config, [
+					...modules,
+					...localStyleModules,
+					...appStyleModules
+				])
 			},
 			async transform(code, id) {
 				if (!id.includes('App.uvue?vue&type=style')) return null
@@ -439,13 +444,14 @@ export function uniAppXTailwind(options = {}) {
 					}
 				}
 				let lastInput = null
+				let applyFrom = id.replace(/\?.*$/, '')
 				const compile = async (input) => {
 					lastInput = input
 					// watcher 的失效版本也传给 Tailwind，避免其内部缓存复用同签名的旧主题。
 					return postcss([getTailwindCompiler(config)]).process(
 						`/* uniappx-tailwind apply revision ${revision} */\n${input}`,
 						{
-							from: id.replace(/\?.*$/, ''),
+							from: applyFrom,
 							parser: scssParser
 						}
 					)
@@ -471,9 +477,6 @@ export function uniAppXTailwind(options = {}) {
 				const staticApplies = [...new Set(applies.map((node) => node.params))].filter(
 					(apply) => !apply.includes('#{') && !apply.includes('$')
 				)
-				const reference = config.entry
-					? `@reference ${JSON.stringify(config.entry)};\n`
-					: ''
 				// 任意值探针同批编译并去重；每条表达式仍独立消费声明保护计数。
 				const arbitraryByApply = new Map(
 					staticApplies.map((apply) => [
@@ -483,6 +486,17 @@ export function uniAppXTailwind(options = {}) {
 				)
 				const arbitraryCandidates = [...new Set([...arbitraryByApply.values()].flat())]
 				if (staticApplies.length > 0) {
+					let reference = ''
+					if (config.entry) {
+						const expanded = await getExpandedEntry(config)
+						// Tailwind 直接读取 @reference 文件时不会执行 uni 条件编译。
+						// 用同一份已过滤的 CSS 建立只读引用，不把入口样式输出到组件。
+						if (expanded.conditional) {
+							applyFrom = config.entry
+							for (const file of expanded.files) dependencies.add(file)
+							reference = `@media reference {\n${expanded.source}\n}\n`
+						} else reference = `@reference ${JSON.stringify(config.entry)};\n`
+					}
 					// 只有断点变体时 Tailwind 会把探针移到 @media 内，临时声明将其留在顶层。
 					const anchor = config.nativeMedia ? '--tw-apply-anchor: 0;' : ''
 					const result = await compile(
@@ -607,7 +621,7 @@ export function uniAppXTailwind(options = {}) {
 				)
 				if (localStyleModules.length === 0) return
 				// uni-app x Vue HMR 会按原始 SFC 样式比较结果覆盖前序插件模块；此处恢复编译期注入 utility 的 style 更新。
-				return [...new Set([...context.modules, ...localStyleModules])]
+				return hotStyleTargets(config, [...context.modules, ...localStyleModules])
 			},
 			transform(code, id) {
 				if (!matches(id, config.include, config.exclude)) return null
@@ -1075,6 +1089,27 @@ function collectSourceStyleModules(server, file) {
 		: [...modules].filter((module) => module.id?.split('?')[0] === module.id)
 }
 
+// Web 空样式占位模块没有作用域。首次出现局部规则时由 Vue 重建带 scoped 的导入。
+function hotStyleTargets(config, modules) {
+	const targets = new Set(modules)
+	if (!config.conditionContext.WEB || !config.componentLocalStyles) return [...targets]
+	for (const module of targets) {
+		if (!module.id?.includes('.uvue?vue&type=style') || module.id.includes('&scoped=')) continue
+		const file = module.id.split('?')[0]
+		const key = normalizePath(file)
+		if (
+			config.sourceCache?.records.get(key)?.hasStyle ||
+			!config.localStyles?.aliasesByFile.has(key)
+		)
+			continue
+		// 切换到 scoped 后，Vite 仍缓存旧占位模块。再次更新它会重复插入样式。
+		const owner = [...(module.importers ?? [])].find((item) => item.id === file)
+		if (owner || module.importers?.size === 0) targets.delete(module)
+		if (owner) targets.add(owner)
+	}
+	return [...targets]
+}
+
 /** 共享脚本刷新所有使用者；主题/公共 CSS 变化刷新所有已加载局部样式。 */
 function collectAffectedStyleModules(config, server, file) {
 	if (!config.componentLocalStyles) return []
@@ -1157,6 +1192,10 @@ function walkTailwindUtilityRules(root, visit) {
 	})
 }
 
+// 完整消费 CSS 转义（包括十六进制转义的终止空白），将类名与 :where 等后缀分开。
+const leadingClass =
+	/^\.((?:\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[\t\n\f\r ])?|[^\n\f\r0-9a-fA-F])|[a-zA-Z0-9_\u0080-\uffff-])+)/
+
 async function compileEntryFresh(config, checkedSources) {
 	const startedAt = Date.now()
 	const revision = config.sourceRevision
@@ -1176,7 +1215,7 @@ async function compileEntryFresh(config, checkedSources) {
 	config.registerClassName = createClassNameRegistry()
 	const expanded = await getExpandedEntry(config)
 	if (config.sourceRevision !== revision) return compileEntry(config)
-	const dependencies = new Set(expanded.dependencies)
+	const dependencies = new Set(expanded.files)
 	const source = expanded.source
 	debugLog(
 		config,
@@ -1210,16 +1249,25 @@ async function compileEntryFresh(config, checkedSources) {
 		walkTailwindUtilityRules(initialResult.root, (rule) => {
 			for (const selector of postcss.list.comma(rule.selector)) {
 				// 只接受完整单类选择器；关系和伪类规则不足以证明同名候选已生成。
-				const match = selector.match(
-					/^\.((?:\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[\t\n\f\r ])?|[^\n\f\r0-9a-fA-F])|[a-zA-Z0-9_\u0080-\uffff-])+)$/
-				)
-				if (match != null) encodedCandidates.delete(decodeCssClassName(match[1]))
+				const match = selector.match(leadingClass)
+				if (match?.[0] === selector) encodedCandidates.delete(decodeCssClassName(match[1]))
 			}
 			if (encodedCandidates.size === 0) return false
 		})
 	if (encodedCandidates.size > 0)
 		initialResult = await compileTailwindInput(config, source, encodedCandidates)
 	if (config.sourceRevision !== revision) return compileEntry(config)
+	const inactive = collectInactiveCandidates(preparedCache.records, source)
+	if (inactive.size)
+		walkTailwindUtilityRules(initialResult.root, (rule) => {
+			const selectors = postcss.list.comma(rule.selector)
+			const kept = selectors.filter((selector) => {
+				const match = selector.match(leadingClass)
+				return !match || !inactive.has(decodeCssClassName(match[1]))
+			})
+			if (!kept.length) rule.remove()
+			else if (kept.length !== selectors.length) rule.selector = kept.join(', ')
+		})
 	const normalizedRoot = await normalizeTailwindAnimations(initialResult.root, config)
 	if (config.sourceRevision !== revision) return compileEntry(config)
 	const {
@@ -1239,6 +1287,7 @@ async function compileEntryFresh(config, checkedSources) {
 		source,
 		{
 			appFile: config.appFile,
+			registerClassName: config.registerClassName,
 			resolveImport: config.resolveImport,
 			componentLocalStyles: config.componentLocalStyles,
 			conditionContext: config.conditionContext,
@@ -1383,10 +1432,14 @@ function collectTailwindDependencies(result, dependencies, directories) {
 		if (message.type === 'dir-dependency' && typeof message.dir === 'string') {
 			const dir = resolve(message.dir)
 			const glob = typeof message.glob === 'string' ? message.glob : '**/*'
+			// Oxide 会合并成 {**/*.ts,**/*.uvue}，picomatch 在花括号内要求至少一层目录。
+			const patterns = /^\{(?:\*\*\/[^,{}]+,)+\*\*\/[^,{}]+\}$/.test(glob)
+				? glob.slice(1, -1).split(',')
+				: glob
 			directories.set(`${dir}\0${glob}`, {
 				dir,
 				glob,
-				match: picomatch(glob, { dot: true }),
+				match: picomatch(patterns, { dot: true }),
 				maxDepth: glob.includes('**') ? Infinity : glob.split('/').length - 1
 			})
 		}
@@ -1434,23 +1487,24 @@ function collectGeneratedClassNames(root, config) {
 async function getExpandedEntry(config) {
 	if (config.expandedEntry != null) return config.expandedEntry
 	const revision = config.sourceRevision
-	const dependencies = new Set()
-	const source = await expandLocalCssImports(config.entry, config, dependencies)
-	const expanded = { source, dependencies: [...dependencies], files: [...dependencies] }
+	const state = { dependencies: new Set(), conditional: false }
+	const source = await expandLocalCssImports(config.entry, config, state)
+	const files = [...state.dependencies]
+	const expanded = { source, files, conditional: state.conditional }
 	if (config.sourceRevision === revision) config.expandedEntry = expanded
 	return expanded
 }
 
 /** Tailwind 读取入口时不会经过 uni:pre；先展开本地 CSS 并执行同等条件编译。 */
-async function expandLocalCssImports(file, config, dependencies, seen = new Set()) {
+async function expandLocalCssImports(file, config, state) {
 	const normalizedFile = resolve(file)
-	if (seen.has(normalizedFile)) return postcss.root()
-	seen.add(normalizedFile)
-	dependencies.add(normalizedFile)
+	if (state.dependencies.has(normalizedFile)) return postcss.root()
+	state.dependencies.add(normalizedFile)
 	// 首次读取期间也参与失效判断，避免旧内容与保存后的新签名一起进入缓存。
 	config.dependencies.add(normalizedFile)
-	let source = await readFile(normalizedFile, 'utf8')
-	source = filterConditions(source, config.conditionContext, normalizedFile)
+	const content = await readFile(normalizedFile, 'utf8')
+	const source = filterConditions(content, config.conditionContext, normalizedFile)
+	if (source !== content) state.conditional = true
 	// 只处理真实的 @import 节点，注释和字符串中的示例不参与文件读取。
 	const root = postcss.parse(source, { from: normalizedFile })
 	// 展开后 Tailwind 按入口定位路径；将扫描路径锚定到声明它的 CSS 文件。
@@ -1465,7 +1519,7 @@ async function expandLocalCssImports(file, config, dependencies, seen = new Set(
 		const match = node.params.match(/^(['"])(\.\.?[\\/][^'"]+)\1\s*$/)
 		if (match == null) continue
 		const importedFile = resolve(dirname(normalizedFile), match[2])
-		const imported = await expandLocalCssImports(importedFile, config, dependencies, seen)
+		const imported = await expandLocalCssImports(importedFile, config, state)
 		node.replaceWith(imported.nodes)
 	}
 	return root

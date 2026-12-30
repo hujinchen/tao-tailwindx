@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import postcss from 'postcss'
 
@@ -61,9 +61,12 @@ export function themeValuesPlugin(options) {
 	) {
 		throw new Error('[uniappx-tailwind] themeValues 必须配置非空的 input 和 output 路径')
 	}
+	// 已存在的路径使用文件系统返回的实际大小写，避免把同一个 CSS 当作输出。
+	const canonical = (file) => (existsSync(file) ? realpathSync.native(file) : resolve(file))
 	const inputPaths = input.map((file) => resolve(file))
+	const inputs = new Set(inputPaths.map(canonical))
 	const outputPath = resolve(options.output)
-	if (inputPaths.includes(outputPath)) {
+	if (inputs.has(canonical(outputPath))) {
 		throw new Error('[uniappx-tailwind] themeValues.output 不能覆盖输入 CSS 文件')
 	}
 	const sync = () => {
@@ -80,7 +83,7 @@ export function themeValuesPlugin(options) {
 		writeFileSync(outputPath, next)
 	}
 	const syncChangedFile = (file) => {
-		if (inputPaths.includes(resolve(file))) sync()
+		if (inputs.has(canonical(file))) sync()
 	}
 	return {
 		name: 'uniappx-tailwind-theme-values',

@@ -373,6 +373,72 @@ test('自闭合及空 style 的完整转换与 HMR 索引保持一致', async (t
 	}
 })
 
+test('全局模式排除未启用的模板和脚本，保留其他来源实际使用的同名类', async (t) => {
+	const page = `<template>
+<!-- #ifdef WEB -->
+<view class="inline-grid grid-cols-subgrid p-4" />
+<!-- #endif -->
+<view class="p-4" />
+</template>
+<script setup lang="ts">
+// #ifdef WEB
+const styles = 'gap-24 p-12'
+// #endif
+</script>`
+	const fixture = await createFixture(t, { page, inline: '@source inline("p-12");' })
+	const plugins = getPlugins(fixture.entry, { componentLocalStyles: false }, 'app-android')
+	const compile = async () => (await compileApp(plugins.app, fixture.app, fixture.directory)).css
+	const css = await compile()
+	assert.doesNotMatch(css, /\.(?:inline-grid|grid-cols-subgrid|gap-24)\s*\{/)
+	assert.match(css, /\.p-4\s*\{/)
+	assert.match(css, /\.p-12\s*\{/)
+	await writeFile(join(fixture.directory, 'shared.ts'), "export const classes = 'gap-24'")
+	assert.match(await compile(), /\.gap-24\s*\{/)
+})
+
+test('未启用分支的工具类不与当前类名碰撞', async (t) => {
+	const fixture = await createFixture(t, {
+		page: '<template><!-- #ifdef WEB --><view class="bg-[url(a/b.png)]" /><!-- #endif --><view class="bg-[url(a-b.png)]" /></template>'
+	})
+	const plugins = getPlugins(fixture.entry, {}, 'app-android')
+	const result = await plugins.classes.transform(
+		await readFile(fixture.page, 'utf8'),
+		fixture.page
+	)
+	assert.match(result.code, /background-image:\s*url\(a-b.png\)/)
+	assert.doesNotMatch(result.code, /background-image:\s*url\(a\/b.png\)/)
+})
+
+test('全局模式排除未启用分支的 dark 变体，保留生效变体和手写样式', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: '@custom-variant dark (&:where(.dark, .dark *)); .inline-grid { color: red; }',
+		page: '<template><!-- #ifdef APP --><view class="dark:p-8 inline-grid" /><!-- #endif --><view class="dark:p-4" /></template>'
+	})
+	const plugins = getPlugins(fixture.entry, { componentLocalStyles: false }, 'web')
+	const { css } = await compileApp(plugins.app, fixture.app, fixture.directory)
+	assert.doesNotMatch(css, /\.dark-p-8|display:\s*inline-grid/)
+	assert.match(css, /\.dark-p-4:where\(/)
+	assert.match(css, /\.inline-grid\s*\{\s*color:\s*red/)
+})
+
+test('模板逻辑取反不生成工具类或触发重名，指令字符串和静态 class 仍可显式使用 !', async (t) => {
+	const page = `<template>
+	<view v-if="!filter" :class="!hidden ? '!relative' : 'p-4!'" class="!flex -filter">{{ !absolute }}</view>
+	<view v-show="!relative" @click="enabled = !sticky" />
+</template>`
+	const fixture = await createFixture(t, { page })
+	for (const componentLocalStyles of [true, false]) {
+		const plugins = getPlugins(fixture.entry, { componentLocalStyles }, 'app-android')
+		const { css } = await compileApp(plugins.app, fixture.app, fixture.directory)
+		const output = componentLocalStyles
+			? (await plugins.classes.transform(page, fixture.page)).code
+			: css
+		assert.doesNotMatch(output, /\.(?:-filter|-hidden|-absolute|-sticky)\s*\{/)
+		for (const name of ['-relative', '-flex', 'p-4-important'])
+			assert.ok(output.includes('.' + name + ' {'), name)
+	}
+})
+
 test('脚本逻辑取反不生成工具类，局部和全局模式均保留真实类名', async (t) => {
 	const page = `<template><view class="p-4 !flex" /></template>
 <script setup lang="ts">
@@ -1153,6 +1219,23 @@ test('仅 @apply 不生成独立 utility，局部、全局和嵌套 inline 按�
 	assert.match(global.css, /\.max-w-101\b/)
 })
 
+test('配置入口后跨文件自定义类与转换后的工具类重名时报告两个原名', async (t) => {
+	const fixture = await createFixture(t, {
+		page: '<template><view class="w-50-percent" /></template>'
+	})
+	await writeFile(
+		join(fixture.directory, 'Card.uvue'),
+		'<template><view class="w-[50%]" /></template>'
+	)
+	for (const componentLocalStyles of [true, false]) {
+		const plugins = getPlugins(fixture.entry, { componentLocalStyles })
+		await assert.rejects(
+			compileApp(plugins.app, fixture.app, fixture.directory),
+			/类名碰撞.*w-\[50%\].*w-50-percent/
+		)
+	}
+})
+
 test('关闭局部样式仍检测不同 utility 的安全类名碰撞', async (t) => {
 	const fixture = await createFixture(t, {
 		page: '<template><view class="bg-[url(a/b.png)] bg-[url(a-b.png)]" /></template>'
@@ -1495,6 +1578,86 @@ test('main.ts 全局配置通过公共 inline 显式声明', async (t) => {
 	assert.match(after.css, /\.mb-20\b/)
 })
 
+test('@apply 和模板共用当前平台的主题，跳过未启用的嵌套导入并监听生效文件', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: "@import './platform.css';",
+		page: '<template><view class="p-8" /></template>'
+	})
+	const platform = join(fixture.directory, 'platform.css')
+	await writeFile(
+		platform,
+		[
+			'/* #ifdef APP */',
+			"@import './app.css';",
+			'/* #endif */',
+			'/* #ifdef WEB */',
+			'@theme inline { --spacing: 3px; }',
+			'/* #endif */',
+			'/* #ifdef MP */',
+			"@import './missing.css';",
+			'/* #endif */'
+		].join('\n')
+	)
+	const app = join(fixture.directory, 'app.css')
+	await writeFile(app, '@theme inline { --spacing: 2px; }')
+	for (const target of ['app-android', 'web']) {
+		const plugins = getPlugins(fixture.entry, {}, target)
+		const watched = new Set()
+		const compile = async () =>
+			(
+				await plugins.apply.transform.call(
+					{ addWatchFile: (file) => watched.add(file) },
+					'.box { @apply p-8; }',
+					fixture.page + '?vue&type=style&index=0&lang.css'
+				)
+			).code
+		const applied = await compile()
+		const local = await plugins.classes.transform(
+			await readFile(fixture.page, 'utf8'),
+			fixture.page
+		)
+		for (const css of [applied, local.code])
+			assert.match(css, target === 'web' ? /calc\(3px \* 8\)/ : /padding:\s*16px/)
+		assert.ok(watched.has(platform))
+		assert.equal(watched.has(app), target === 'app-android')
+		if (target === 'app-android') {
+			await writeFile(app, '@theme inline { --spacing: 4px; }')
+			plugins.app.watchChange(app)
+			assert.match(await compile(), /padding:\s*32px/)
+		}
+	}
+})
+
+test('子目录页面 @apply 按条件编译入口所在目录解析 @config', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: "/* #ifdef APP */\n@config './theme.cjs';\n/* #endif */"
+	})
+	await writeFile(
+		join(fixture.directory, 'theme.cjs'),
+		"module.exports = { theme: { extend: { colors: { highlight: '#abcdef' } } } }"
+	)
+	const plugins = getPlugins(fixture.entry, {}, 'app-android')
+	const id = join(fixture.directory, 'pages', 'nested.uvue') + '?vue&type=style&index=0&lang.css'
+	const applied = await plugins.apply.transform('.box { @apply bg-highlight; }', id)
+	assert.match(applied.code, /background-color:\s*#abcdef/)
+})
+
+test('App 的 @apply 颜色别名在没有模板同名类时也能引用已选变量通道', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: ':root { --brand: #112233; } @theme { --color-brand: var(--brand); }',
+		page: '<template><view class="box" /></template><style>.box { @apply bg-brand/50; }</style>'
+	})
+	const plugins = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, 'app-android')
+	const app = await compileApp(plugins.app, fixture.app, fixture.directory)
+	assert.match(app.css, /--brand-rgb:\s*17,34,51/)
+	const applied = await plugins.apply.transform(
+		'.box { @apply bg-brand/50; }',
+		fixture.page + '?vue&type=style&index=0&lang.css'
+	)
+	assert.match(applied.code, /rgba\(var\(--brand-rgb\),0\.5\)/)
+	assert.doesNotMatch(applied.code, /color-mix|var\(--color-brand,\s*var\(/)
+})
+
 test('App 局部 @apply 透明度使用全局注入的主题 RGB 通道', async (t) => {
 	const fixture = await createFixture(t, {
 		theme: 'page { --app-primary: #1677ff; }\n@theme inline { --color-primary: var(--app-primary); }',
@@ -1673,6 +1836,27 @@ test('HMR 明确失效页面的局部 style 虚拟模块', async (t) => {
 
 	assert.deepEqual(invalidated, [pageStyleModule, appStyleModule])
 	assert.deepEqual(result, [pageModule, pageStyleModule, appStyleModule])
+})
+
+test('Web 主题更新复用已有的非 scoped 样式块，不重载整个页面', async (t) => {
+	const fixture = await createFixture(t, {
+		page: '<template><view class="p-4" /></template><style>.panel { color: red; }</style>'
+	})
+	const plugins = getPlugins(fixture.entry)
+	await compileApp(plugins.app, fixture.app, fixture.directory)
+	const owner = { id: fixture.page }
+	const style = {
+		id: fixture.page + '?vue&type=style&index=0&lang.css',
+		importers: new Set([owner])
+	}
+	const result = await plugins.app.handleHotUpdate({
+		file: fixture.entry,
+		modules: [],
+		server: {
+			moduleGraph: { idToModuleMap: new Map([[style.id, style]]), invalidateModule() {} }
+		}
+	})
+	assert.deepEqual(result, [style])
 })
 
 test('同一源码连续触发 HMR 时只返回最后一轮更新', async (t) => {

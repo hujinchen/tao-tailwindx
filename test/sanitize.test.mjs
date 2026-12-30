@@ -717,6 +717,24 @@ test('将 Tailwind color-mix 透明度转换为原生 rgba', () => {
 	assert.match(output.toString().replace(/\s+/g, ''), /color:rgba\(255,255,255,0\.7\)/)
 })
 
+test('原生颜色混合将透明度乘以原颜色的 alpha，Web 保留原始表达式', () => {
+	for (const [color, expected] of [
+		['#ff000080', '0.25098'],
+		['#f008', '0.266667'],
+		['rgba(255,0,0,.5)', '0.25'],
+		['rgb(255 0 0 / 50%)', '0.25'],
+		['#ff000000', '0']
+	]) {
+		const css = '.box { color: color-mix(in oklab, ' + color + ' 50%, transparent); }'
+		assert.equal(sanitize(css).first.first.value, 'rgba(255,0,0,' + expected + ')')
+		assert.equal(sanitize(css, { nativeCss: false }).toString(), css)
+		assert.throws(
+			() => sanitize(':root { --brand: ' + color + '; }', { colorVariables: ['--brand'] }),
+			/不透明/
+		)
+	}
+})
+
 test('将 rgb color-mix 透明度转换为原生 rgba', () => {
 	const output = sanitize(
 		'.text-blue-600-75 { color: color-mix(in srgb, rgb(21,93,252) 75%, transparent); }'

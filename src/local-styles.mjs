@@ -5,7 +5,7 @@ import scssParser from 'postcss-scss'
 import { toSafeClassName } from './class-name.mjs'
 import { collectScriptImports } from './script-imports.mjs'
 import { filterConditions } from './conditions.mjs'
-import { decodeClassAttributeValues, tokenizeScript } from './class-values.mjs'
+import { decodeClassAttributeValues, templateNegations, tokenizeScript } from './class-values.mjs'
 import { scanSfc } from './sfc.mjs'
 
 const require = createRequire(import.meta.url)
@@ -31,6 +31,7 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 	const candidates = new Map()
 	const imports = new Set()
 	const nonClassCandidates = new Set()
+	const inactiveCandidates = new Set()
 	const scan = (value) => scanner.getCandidatesWithPositions({ file, extension, content: value })
 	// 复用 import 分析的词法结果，按位置区分逻辑取反和字符串中的同名工具类。
 	function scanScript(script) {
@@ -40,13 +41,14 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 		for (const token of tokens)
 			if (token.kind === 'token' && token.value === '!') negations.add(token.start)
 		for (const { candidate, position } of scan(script)) {
-			if (negations.has(position)) nonClassCandidates.add(candidate)
+			if (negations.has(position)) inactiveCandidates.add(candidate)
 			else candidates.set(candidate, toSafeClassName(candidate))
 		}
 	}
 	const isScript = scriptExtensions.includes('.' + extension)
 	if (isScript) scanScript(source)
 	let scanContent = ''
+	let hasStyle = false
 	let cursor = 0
 	for (const block of blocks) {
 		if (block.name === 'script') {
@@ -61,6 +63,7 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 		scanContent += source.slice(cursor, block.start)
 		cursor = block.end
 		const css = source.slice(block.contentStart, block.contentEnd)
+		if (css.trim() || /\bsrc\s*=/.test(block.attributes)) hasStyle = true
 		if (!css.includes('@apply')) continue
 		scssParser.parse(css, { from: file }).walkAtRules('apply', (node) => {
 			for (const candidate of node.params.trim().split(/\s+/))
@@ -75,19 +78,30 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 			decoded === scanContent
 				? null
 				: new Set(scan(scanContent).map(({ candidate }) => candidate))
-		for (const { candidate } of scan(decoded)) {
+		const negations = isSfc ? templateNegations(decoded) : null
+		for (const { candidate, position } of scan(decoded)) {
+			if (negations?.has(position)) {
+				inactiveCandidates.add(candidate)
+				continue
+			}
 			candidates.set(candidate, toSafeClassName(candidate))
 			if (original && !original.has(candidate)) encodedCandidates.add(candidate)
 		}
 	}
+	// Tailwind 直接扫描磁盘，条件编译用等长空白遮住了当前平台禁用的候选。
+	if (source !== content)
+		for (const { candidate, position } of scan(content))
+			if (source[position] === ' ') inactiveCandidates.add(candidate)
 	return {
 		file,
 		signature,
 		content,
 		isSfc,
+		hasStyle,
 		candidates,
 		encodedCandidates,
 		nonClassCandidates,
+		inactiveCandidates,
 		imports,
 		dependencies: null
 	}
@@ -150,7 +164,13 @@ export async function collectSourceCache(
 			const unchanged =
 				record === cached ||
 				(cached != null &&
-					['candidates', 'encodedCandidates', 'nonClassCandidates', 'imports'].every(
+					[
+						'candidates',
+						'encodedCandidates',
+						'nonClassCandidates',
+						'inactiveCandidates',
+						'imports'
+					].every(
 						(name) =>
 							cached[name].size === record[name].size &&
 							[...record[name].keys()].every((value) => cached[name].has(value))
@@ -175,6 +195,20 @@ export async function collectSourceCache(
 	}
 }
 
+// 在转成安全类名之前排除未启用分支和逻辑取反，避免误报同名冲突。
+export function collectInactiveCandidates(records, source) {
+	const inactive = new Set()
+	for (const record of records.values())
+		for (const name of record.inactiveCandidates) inactive.add(name)
+	if (!inactive.size) return inactive
+	const patterns = collectInlinePatterns(source)
+	for (const record of records.values())
+		for (const name of record.candidates.keys()) inactive.delete(name)
+	for (const name of inactive)
+		if (patterns.some((pattern) => matchesInlinePattern(name, pattern))) inactive.delete(name)
+	return inactive
+}
+
 /** 文件级收集完整候选；App 与公共 inline 明确归全局，其余 SFC 各自拥有局部规则。 */
 export async function collectLocalStyles(
 	files,
@@ -182,6 +216,7 @@ export async function collectLocalStyles(
 	entrySource,
 	{
 		appFile,
+		registerClassName,
 		resolveImport = null,
 		componentLocalStyles = true,
 		sourceCache = null,
@@ -202,11 +237,14 @@ export async function collectLocalStyles(
 	const usedCandidates = new Set()
 	for (const [key, record] of records) {
 		for (const candidate of record.nonClassCandidates) {
-			if (generatedNames.has(toSafeClassName(candidate))) nonClassCandidates.add(candidate)
+			if (generatedCandidates.has(candidate)) nonClassCandidates.add(candidate)
 		}
 		const candidates = new Set()
 		for (const [candidate, alias] of record.candidates) {
-			if (!generatedNames.has(alias)) continue
+			if (!generatedCandidates.has(candidate)) {
+				if (generatedNames.has(alias)) registerClassName?.(candidate)
+				continue
+			}
 			candidates.add(candidate)
 			usedCandidates.add(candidate)
 		}

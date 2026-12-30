@@ -188,7 +188,7 @@ test('real Vite watcher sends App style HMR for edits, additions and deletions',
 		await mkdir(join(directory, 'templates'))
 		await writeFile(
 			entry,
-			`@import ${JSON.stringify(utilities)} source(none);\n@source './templates';\n@source './App.uvue';\n@import './tokens.css';`
+			`@import ${JSON.stringify(utilities)} source(none);\n@source './templates';\n@source './**/*.{uvue,ts,uts}';\n@import './tokens.css';`
 		)
 		await writeFile(join(directory, 'App.uvue'), '<view class="p-[41px]" />')
 		await writeFile(join(directory, 'templates/content.html'), '<div class="m-[42px]" />')
@@ -227,6 +227,8 @@ test('real Vite watcher sends App style HMR for edits, additions and deletions',
 				['App.uvue', '<view class="p-[51px]" />', /padding:\s*51px/],
 				['templates/content.html', '<div class="m-[52px]" />', /margin:\s*52px/],
 				['tokens.css', '.token { padding: 53px; }', /padding:\s*53px/],
+				['shared.ts', "export const shared = 'p-[55px]'", /padding:\s*55px/],
+				['shared.ts', null, /padding:\s*55px/, true],
 				['templates/new.txt', '<div class="p-[54px]" />', /padding:\s*54px/],
 				['templates/new.txt', null, /padding:\s*54px/, true]
 			]) {
@@ -250,7 +252,7 @@ test('real Vite watcher sends App style HMR for edits, additions and deletions',
 					await delay(25)
 				}
 				const result = await server.transformRequest(url)
-				if (file !== 'templates/new.txt') {
+				if (file !== 'templates/new.txt' && file !== 'shared.ts') {
 					assert.ok(
 						!messages.slice(start).some((message) => message.type === 'full-reload'),
 						`${file}: ${JSON.stringify(messages.slice(start))}`
@@ -390,11 +392,14 @@ test('真实 Vue HMR 在页面没有 style 时保留生成工具类的作用域'
 		if (previousIsolation == null) delete process.env.UNI_APP_STYLE_ISOLATION_VERSION
 		else process.env.UNI_APP_STYLE_ISOLATION_VERSION = previousIsolation
 	})
-	for (const style of ['', '<style>.panel { color: red; }</style>']) {
+	for (const style of [null, '', '<style>.panel { color: red; }</style>']) {
 		await fixture(async ({ directory, entry }) => {
 			const page = join(directory, 'page.uvue')
 			const source = (size) => `<template><view class="mx-0 p-${size}" /></template>${style}`
-			await writeFile(page, source(8))
+			await writeFile(
+				page,
+				style === null ? '<template><view class="bg-brand" /></template>' : source(8)
+			)
 			await writeFile(
 				entry,
 				`@import ${JSON.stringify(utilities)} source(none);\n@theme { --spacing: 1px; }\n@source './page.uvue';`
@@ -427,7 +432,7 @@ test('真实 Vue HMR 在页面没有 style 时保留生成工具类的作用域'
 			try {
 				await server.listen()
 				const main = await server.transformRequest('/page.uvue')
-				const styleUrl = main.code.match(/import\s+["']([^"']+type=style[^"']+)["']/)?.[1]
+				let styleUrl = main.code.match(/import\s+["']([^"']+type=style[^"']+)["']/)?.[1]
 				assert.ok(styleUrl, main.code)
 				const readCss = async () => {
 					const result = await server.transformRequest(styleUrl)
@@ -437,7 +442,7 @@ test('真实 Vue HMR 在页面没有 style 时保留生成工具类的作用域'
 				}
 				const initial = await readCss()
 				const scope = initial.match(/\.mx-0(\[data-v-[\w-]+\])/)
-				assert.ok(scope, initial)
+				if (style !== null) assert.ok(scope, initial)
 				const messages = []
 				socket = new WebSocket(
 					`ws://127.0.0.1:${server.httpServer.address().port}`,
@@ -449,6 +454,41 @@ test('真实 Vue HMR 在页面没有 style 时保留生成工具类的作用域'
 					socket.addEventListener('error', reject, { once: true })
 				})
 				await delay(100)
+				if (style === null) {
+					// 空样式占位模块没有 scoped，主题变更后必须让 Vue 重新创建样式导入。
+					assert.doesNotMatch(initial, /\.bg-brand/)
+					const base = await readFile(entry, 'utf8')
+					const updateTheme = async (color) => {
+						messages.length = 0
+						await writeFile(
+							entry,
+							base + '\n@theme inline { --color-brand: ' + color + '; }'
+						)
+						const deadline = Date.now() + 5000
+						while (
+							!messages.some((message) => message.type === 'update') &&
+							Date.now() < deadline
+						)
+							await delay(25)
+						return messages.flatMap(
+							(message) => message.updates?.map((update) => update.path) ?? []
+						)
+					}
+					const placeholder = styleUrl
+					assert.ok(
+						(await updateTheme('#aabbcc')).includes('/page.uvue'),
+						JSON.stringify(messages)
+					)
+					const updated = await server.transformRequest('/page.uvue')
+					assert.match(updated.code, /__scopeId/)
+					styleUrl = updated.code.match(/import\s+["']([^"']+type=style[^"']+)["']/)?.[1]
+					assert.match(await readCss(), /\.bg-brand\[data-v-[\w-]+\]\s*\{[^}]*#aabbcc/)
+					const paths = await updateTheme('#123456')
+					assert.ok(paths.includes(styleUrl), JSON.stringify(paths))
+					assert.ok(!paths.includes(placeholder), JSON.stringify(paths))
+					assert.match(await readCss(), /\.bg-brand\[data-v-[\w-]+\]\s*\{[^}]*#123456/)
+					return
+				}
 				let previousSize = 8
 				for (const size of [16, 24]) {
 					const start = messages.length

@@ -312,7 +312,15 @@ function isColorMixSupport(params) {
 function applyColorMixDeclarations(support, config) {
 	for (const child of support.nodes ?? []) {
 		if (child.type !== 'decl') continue
-		const value = normalizeTailwindValue(child.value, config)
+		// @reference 在别名后带出原变量；仅使用 @apply 时全局不一定生成别名通道。
+		const alias = child.value.match(
+			/^color-mix\(in (?:oklab|srgb),\s*(var\(--color-[\w-]+,\s*var\((--[\w-]+)\)\)) /
+		)
+		const useFallback = alias && matchesColorVariable(alias[2], config.colorVariablePatterns)
+		const value = normalizeTailwindValue(
+			useFallback ? child.value.replace(alias[1], 'var(' + alias[2] + ')') : child.value,
+			config
+		)
 		if (
 			value.includes('color-mix(') ||
 			value.includes('oklch(') ||
@@ -322,6 +330,14 @@ function applyColorMixDeclarations(support, config) {
 			continue
 
 		// 保留支持分支的位置和优先级，不能回写前后不属于该分支的声明。
+		const fallback = support.prev()
+		if (
+			useFallback &&
+			fallback?.prop === child.prop &&
+			fallback.value === alias[1] &&
+			!!fallback.important === !!child.important
+		)
+			fallback.remove()
 		const declaration = child.clone({ value })
 		support.before(declaration)
 		sanitizeDeclaration(declaration, config)
@@ -447,7 +463,7 @@ function normalizeTailwindCalculations(value, config) {
 			}
 		)
 		.replace(
-			/color-mix\(in (oklab|srgb),\s*(#[0-9a-fA-F]{3,8}|var\(--[\w-]+\)|rgb\([^)]*\)|oklch\([^)]*\))\s+(\d+(?:\.\d+)?)%,\s*transparent\)/g,
+			/color-mix\(in (oklab|srgb),\s*(#[0-9a-fA-F]{3,8}|var\(--[\w-]+\)|rgba?\([^)]*\)|oklch\([^)]*\))\s+(\d+(?:\.\d+)?)%,\s*transparent\)/g,
 			(_, colorSpace, color, opacity) =>
 				colorToRgba(color, Number(opacity) / 100) ??
 				`color-mix(in ${colorSpace}, ${color} ${opacity}%, transparent)`
@@ -499,7 +515,7 @@ function injectThemeColorChannels(root, patterns, channels, existingChannels) {
 			return
 		const value = declaration.value.trim()
 		const color = normalizeColor(value)
-		if (color == null || /^(?:rgba\(|#[\da-f]{4}$|#[\da-f]{8}$)/i.test(value)) {
+		if (color == null || color.alpha != null) {
 			throw declaration.error(
 				`colorVariables 中的 ${declaration.prop} 必须在每个作用域使用可转换的不透明 hex、rgb 或 oklch 色值；不能使用别名或半透明颜色。`
 			)
@@ -541,20 +557,30 @@ function formatNumber(value) {
 function colorToRgba(color, opacity) {
 	const normalized = normalizeColor(color)
 	if (normalized == null) return null
-	return `rgba(${normalized.red},${normalized.green},${normalized.blue},${opacity})`
+	const alpha = formatNumber((normalized.alpha ?? 1) * opacity)
+	return `rgba(${normalized.red},${normalized.green},${normalized.blue},${alpha})`
 }
 
 function normalizeColor(color) {
-	const hex = color.match(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
+	const hex = color.match(/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/)
 	if (hex != null) {
 		const value = hex[0].slice(1)
-		const expanded = value.length === 3 ? value.replace(/(.)/g, '$1$1') : value
+		const expanded = value.length <= 4 ? value.replace(/(.)/g, '$1$1') : value
 		return {
 			red: Number.parseInt(expanded.slice(0, 2), 16),
 			green: Number.parseInt(expanded.slice(2, 4), 16),
-			blue: Number.parseInt(expanded.slice(4, 6), 16)
+			blue: Number.parseInt(expanded.slice(4, 6), 16),
+			alpha: expanded.length === 8 ? Number.parseInt(expanded.slice(6), 16) / 255 : undefined
 		}
 	}
+	const rgba = color.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)(%?)\s*\)$/)
+	if (rgba)
+		return {
+			red: Number(rgba[1]),
+			green: Number(rgba[2]),
+			blue: Number(rgba[3]),
+			alpha: Number(rgba[4]) / (rgba[5] ? 100 : 1)
+		}
 	const rgb = color.match(/^rgb\(\s*(\d+)\s*(?:,|\s)\s*(\d+)\s*(?:,|\s)\s*(\d+)\s*\)$/)
 	if (rgb != null) return { red: Number(rgb[1]), green: Number(rgb[2]), blue: Number(rgb[3]) }
 	const oklch = color.match(

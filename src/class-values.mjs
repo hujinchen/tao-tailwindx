@@ -386,6 +386,28 @@ export function decodeClassAttributeValues(code, customAttributes = {}) {
 	return output
 }
 
+/** 仅解析模板表达式中的取反，class="!flex" 和表达式内的字符串仍是候选。 */
+export function templateNegations(markup) {
+	const positions = new Set()
+	if (!markup.includes('!')) return positions
+	function collect(expression, offset) {
+		for (const token of tokenizeScript(expression, offset))
+			if (token.kind === 'token' && token.value === '!') positions.add(token.start)
+	}
+	for (const tag of markup.matchAll(tagPattern)) {
+		if (!tag[0].includes('!')) continue
+		if (!tag[1]) {
+			collect(tag[0].slice(2, -2), tag.index + 2)
+			continue
+		}
+		for (const attr of tag[0].matchAll(attributePattern)) {
+			if (!/^(?:v-|:|@|#)/.test(attr[1]) || !attr[3]?.includes('!')) continue
+			collect(attr[3], tag.index + attr.index + attr[0].indexOf(attr[2]) + 1)
+		}
+	}
+	return positions
+}
+
 /** 只读取真实模板属性，跳过脚本、样式、注释和业务字符串中的 HTML。 */
 function collectClassBindings(code, customAttributes = {}) {
 	if (!code.trimStart().startsWith('<')) return []

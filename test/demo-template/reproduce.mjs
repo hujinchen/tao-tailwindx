@@ -178,10 +178,15 @@ try {
 		const source = '<view class="w-50-percent" />'
 		console.log('   仅 Page', source, rule((await compile(source)).local, 'w-50-percent'))
 		await writeFile(card, '<template><view class="w-[50%]" /></template>')
-		console.log(
-			'   新增 Card 后，Page 样式',
-			rule((await compile(source)).local, 'w-50-percent')
-		)
+		try {
+			console.log(
+				'   新增 Card 后，Page 样式',
+				rule((await compile(source)).local, 'w-50-percent')
+			)
+		} catch (error) {
+			if (!error.message.includes('类名碰撞')) throw error
+			console.log('   已阻止重名', error.message)
+		}
 		await rm(card)
 	}
 	if (show(4, '主题导出路径大小写', '同一文件应拒绝写入。只使用新建的临时 Probe.css。')) {
@@ -195,7 +200,8 @@ try {
 				const plugins = uniAppXTailwind({ themeValues: { input, output } })
 				plugins.find((p) => p.name === 'uniappx-tailwind-theme-values').configResolved()
 			} catch (error) {
-				console.log('   插件报错', error.message)
+				if (!error.message.includes('不能覆盖')) throw error
+				console.log('   已阻止覆盖', error.message)
 			}
 			console.log('   导出后原 CSS 第一行', (await readFile(input, 'utf8')).split('\n')[0])
 		}
@@ -286,8 +292,11 @@ async function hotUpdate() {
 		let socket
 		try {
 			await server.listen()
-			const main = await server.transformRequest('/Page.uvue')
-			const url = main.code.match(/import\s+["']([^"']+type=style[^"']+)["']/)[1]
+			const readStyleUrl = async () => {
+				const main = await server.transformRequest('/Page.uvue')
+				return main.code.match(/import\s+["']([^"']+type=style[^"']+)["']/)[1]
+			}
+			let url = await readStyleUrl()
 			const readCss = async () =>
 				JSON.parse(
 					(await server.transformRequest(url)).code.match(
@@ -308,11 +317,12 @@ async function hotUpdate() {
 					if (message.type === 'error') throw new Error(message.err.message)
 					if (
 						message.type === 'full-reload' ||
-						message.updates?.some(
-							(item) => item.path === url || item.path === '/Page.uvue'
-						)
-					)
+						message.updates?.some((item) => item.path === '/Page.uvue')
+					) {
+						url = await readStyleUrl()
 						break
+					}
+					if (message.updates?.some((item) => item.path === url)) break
 				}
 			}
 			console.log(hot ? '   热更新后' : '   重新启动', rule(await readCss(), 'bg-brand'))

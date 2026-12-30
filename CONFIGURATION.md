@@ -99,6 +99,7 @@ colorVariables: ['--brand', /^--accent-/]
 
 - 所选变量在每个作用域都必须使用可转换的不透明 hex、rgb 或 oklch 色值；别名或半透明覆盖会报错。
 - 可在未选中的 `--color-*` 映射里引用所选颜色变量；符合条件的别名生成对应通道，保持皮肤切换语义。
+- 例如在 `@theme` 中定义 `--color-brand: var(--brand)` 并选中 `--brand` 后，`@apply bg-brand/50` 也会使用 RGB 通道。直接使用半透明色时，`bg-[#ff000080]/50` 的最终透明度约为 25%。
 - `-rgb` 后缀用于通道变量，不应作为原始颜色变量再次选择。已有通道保持原样。
 - 根、组件、媒体和皮肤作用域按原声明处理，保留顺序与 `!important`，不使用其他作用域的颜色覆盖当前值。
 
@@ -113,7 +114,7 @@ themeValues: {
 }
 ```
 
-`input` 接收单个路径或路径数组，输入和输出均使用绝对路径，输出不能覆盖输入文件。生成的 TypeScript 模块导出 `Map<string, string>`，键为 `模式:选择器:变量名`：
+`input` 接收单个路径或路径数组，输入和输出均使用绝对路径。输出不能覆盖输入文件，在不区分大小写的目录中也不能仅靠大小写区分输入和输出。生成的 TypeScript 模块导出 `Map<string, string>`，键为 `模式:选择器:变量名`：
 
 ```ts
 export const themeValues: Map<string, string> = new Map<string, string>([
@@ -142,7 +143,7 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 }
 ```
 
-插件自动建立入口引用并展开真实指令，保留声明顺序、重要号和动画依赖。注释与字符串中的 `@apply` 不参与处理，其他 SCSS 内容保持原文。
+插件自动建立入口引用，按与模板相同的平台条件读取入口和本地 CSS 导入。`@apply` 展开后保留声明顺序、重要号和动画依赖。注释与字符串中的 `@apply` 不参与处理，其他 SCSS 内容保持原文。
 
 包含 Sass 变量或插值的动态表达式必须先由 Sass 求值，不能依赖 Tailwind 扫描推导；插件顺序仍须保持在 uni 插件之前。
 
