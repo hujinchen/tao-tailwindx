@@ -166,6 +166,7 @@ export function sanitize(css, options = {}, from = undefined) {
 		app: context?.APP,
 		// @apply 可能在热更新期间重读入口。选择器属于已生成的样式，不能跟随入口缓存丢失。
 		effectSelectors: options.compiledEntryResult?.effectSelectors,
+		properties: options.properties,
 		shadowAlphas,
 		registerClassName: options.registerCssClassName,
 		channelVariables,
@@ -340,6 +341,7 @@ function sanitizeContainer(container, config) {
 				if (!node.nodes?.length) node.remove()
 				continue
 			}
+			if (name === 'property' && config.properties?.has(node.params)) continue
 			if (unsupportedAtRules.has(name) && config.nativeCss) {
 				node.remove()
 				continue
@@ -392,11 +394,6 @@ function sanitizeContainer(container, config) {
 				if (config.responsive && validationSelector === ':root') return false
 				return (
 					isRootSelector(validationSelector) ||
-					(config.miniProgram &&
-						validationSelector === '[class]' &&
-						node.nodes.every(
-							(child) => child.prop?.startsWith('--tw-') && child.value === 'initial'
-						)) ||
 					(config.preserveWebHosts &&
 						(validationSelector === 'uni-page-body' ||
 							validationSelector === 'body')) ||

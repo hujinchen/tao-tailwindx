@@ -1455,7 +1455,7 @@ test('App 换肤时按作用域计算透明度，页面与主题一起更新后�
 	)
 })
 
-test('小程序移除 @property 后，单轴变换、轮廓和渐变仍有默认值', async (t) => {
+test('小程序只在公共样式注册 @property，单轴变换、轮廓和渐变仍有 var 回退值', async (t) => {
 	const classes = 'translate-x-3 scale-y-75 outline-2 bg-linear-to-r from-red-500 to-blue-500'
 	const page = '<template><view class="' + classes + '" /></template>'
 	const fixture = await createFixture(t, {
@@ -1472,8 +1472,11 @@ test('小程序移除 @property 后，单轴变换、轮廓和渐变仍有默认
 			fixture.page + '?vue&type=style&index=0&lang.css'
 		)
 		assert.match(app.css, /\.manual\s*\{\s*translate:\s*var\(--tw-translate-x\) 8px/)
+		assert.match(app.css, /@property --tw-translate-y\s*\{[^}]*initial-value:\s*0;/)
+		assert.match(app.css, /@property --tw-gradient-from-position\s*\{[^}]*initial-value:\s*0%;/)
+		assert.doesNotMatch(transformed.code + applied.code, /@property/)
 		for (const css of [transformed.code, app.css, applied.code]) {
-			assert.doesNotMatch(css, /@property/)
+			assert.doesNotMatch(css, /\[class\]/)
 			assert.match(css, /translate:\s*var\(--tw-translate-x, 0\) var\(--tw-translate-y, 0\)/)
 			assert.match(css, /scale:\s*var\(--tw-scale-x, 1\) var\(--tw-scale-y, 1\)/)
 			assert.match(css, /outline-style:\s*var\(--tw-outline-style, solid\)/)
@@ -1483,9 +1486,107 @@ test('小程序移除 @property 后，单轴变换、轮廓和渐变仍有默认
 	}
 })
 
-test('微信和支付宝只在公共样式开头重置 Tailwind 非继承变量，保留同级组合与主题继承', async (t) => {
+test('微信和支付宝不为逻辑取反、未启用分支和同组未用变量注册 @property', async (t) => {
+	const page = `<template>
+	<t-icon class="text-white" />
+	<!-- #ifdef WEB -->
+	<view class="backdrop-blur-sm" />
+	<!-- #endif -->
+</template>
+<script setup lang="ts">const cached = !filter && !formatter</script>`
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		for (const componentLocalStyles of [true, false]) {
+			const fixture = await createFixture(t, {
+				page,
+				inline: '@source not inline("filter");'
+			})
+			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
+			const { css } = await compileApp(plugins.app, fixture.app)
+			assert.doesNotMatch(css, /\[class\]|@property|--tw-blur|--tw-backdrop-blur/)
+			assert.match(css, /--color-white:\s*#fff;/)
+			const output = componentLocalStyles
+				? (await plugins.classes.transform(page, fixture.page)).code
+				: css
+			assert.match(output, /\.text-white\s*\{\s*color:\s*var\(--color-white\);\s*\}/)
+			await writeFile(
+				fixture.page,
+				page.replace('text-white', 'text-white shadow-lg blur-sm')
+			)
+			plugins.app.watchChange(fixture.page)
+			const updated = await compileApp(plugins.app, fixture.app)
+			assert.doesNotMatch(updated.css, /\[class\]/)
+			const names = new Set()
+			postcss.parse(updated.css).walkAtRules('property', (node) => {
+				names.add(node.params)
+			})
+			assert.ok(names.has('--tw-blur'))
+			assert.ok(names.has('--tw-shadow'))
+			assert.ok(names.has('--tw-shadow-color'))
+			assert.equal(names.has('--tw-shadow-alpha'), false)
+			assert.equal(names.has('--tw-inset-ring-color'), false)
+			assert.equal(names.has('--tw-backdrop-blur'), false)
+			await writeFile(fixture.page, page)
+			plugins.app.watchChange(fixture.page)
+			assert.doesNotMatch(
+				(await compileApp(plugins.app, fixture.app)).css,
+				/\[class\]|@property/
+			)
+		}
+	}
+})
+
+test('小程序只为有局部样式归属的脚本工具类保留注册，公共模式不受影响', async (t) => {
+	const page = '<template><view :class="effect" /></template>'
+	const imported = page + '<script setup lang="ts">import { effect } from "./effects"</script>'
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const fixture = await createFixture(t, { page })
+		await writeFile(join(fixture.directory, 'effects.ts'), 'export const effect = "blur-sm"')
+		const global = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const { css } = await compileApp(global.app, fixture.app)
+		assert.match(css, /@property --tw-blur\s*\{[^}]*inherits:\s*false/)
+		assert.match(css, /\.blur-sm\s*\{/)
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		assert.doesNotMatch(
+			(await compileApp(plugins.app, fixture.app)).css,
+			/\[class\]|@property|\.blur-sm/
+		)
+		await writeFile(fixture.page, imported)
+		plugins.app.watchChange(fixture.page)
+		const updated = await compileApp(plugins.app, fixture.app)
+		assert.match(updated.css, /@property --tw-blur\s*\{[^}]*inherits:\s*false/)
+		assert.doesNotMatch(updated.css, /\.blur-sm/)
+		assert.match(
+			(await plugins.classes.transform(imported, fixture.page)).code,
+			/\.blur-sm\s*\{/
+		)
+		// 取消脚本引用后，页面自己的 @apply 仍需要同名工具类的注册。
+		await writeFile(fixture.page, page + '<style>.card { @apply blur-sm; }</style>')
+		plugins.app.watchChange(fixture.page)
+		const applied = await compileApp(plugins.app, fixture.app)
+		assert.match(applied.css, /@property --tw-blur\s*\{[^}]*inherits:\s*false/)
+		assert.doesNotMatch(applied.css, /\.blur-sm\s*\{/)
+	}
+})
+
+test('小程序只在导入入口的 App 样式块保留本轮生成的 @property', async (t) => {
+	const fixture = await createFixture(t, {
+		page: '<template><view class="border" /></template>',
+		theme: '@property --manual { syntax: "*"; inherits: true; }'
+	})
+	const plugins = getPlugins(fixture.entry, {}, 'mp-weixin')
+	const { css, id } = await compileApp(plugins.app, fixture.app)
+	const post = plugins.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+	assert.doesNotMatch(css, /@property --manual/)
+	const manual = '@property --tw-border-style { syntax: "*"; inherits: true; }'
+	assert.doesNotMatch(post.transform(manual, id.replace('index=0', 'index=1')).code, /@property/)
+	// 入口缓存失效时，已展开的样式仍要按该模块当次的记录完成二次清洗。
+	plugins.app.watchChange(fixture.entry)
+	assert.match(post.transform(css, id).code, /@property --tw-border-style/)
+})
+
+test('微信和支付宝保留 Tailwind 非继承语义，不用选择器覆盖同节点工具类和主题变量', async (t) => {
 	const page =
-		'<template><view class="translate-x-3 scale-x-75 shadow-lg border-dashed"><view class="translate-y-8 scale-y-50 ring-2 border-2" /></view></template>'
+		'<template><view class="translate-x-3 scale-x-75 shadow-lg border-dashed"><view class="translate-y-8 scale-y-50 ring-2 border-2" /><view class="border-2 border-dashed" /></view></template>'
 	const fixture = await createFixture(t, {
 		page,
 		theme: ':root { --brand: #123456; --tw-manual: 9; }'
@@ -1498,9 +1599,24 @@ test('微信和支付宝只在公共样式开头重置 Tailwind 非继承变量�
 				(plugin) => plugin.name === 'uniappx-tailwind-vapor-compat'
 			)
 			for (const output of [css, post.transform(css, id).code]) {
-				const rules = postcss.parse(output).nodes.filter((node) => node.type === 'rule')
-				assert.equal(rules[0].selector, '[class]')
-				const reset = new Map(rules[0].nodes.map((node) => [node.prop, node.value]))
+				assert.doesNotMatch(output, /\[class\]|--tw-[\w-]+:\s*initial\b/)
+				assert.match(
+					output,
+					/(?:page|:root)\s*\{[^}]*--brand:\s*#123456;[^}]*--tw-manual:\s*9;/
+				)
+				const properties = new Map()
+				postcss.parse(output).walkAtRules('property', (node) => {
+					if (platform === 'mp-alipay') {
+						assert.equal(node.parent.name, 'media')
+						assert.equal(node.parent.params, 'not (device-width: 0px)')
+						assert.equal(node.parent.parent.type, 'root')
+					} else assert.equal(node.parent.type, 'root')
+					assert.equal(properties.has(node.params), false)
+					properties.set(
+						node.params,
+						new Map(node.nodes.map((item) => [item.prop, item.value]))
+					)
+				})
 				for (const prop of [
 					'--tw-translate-x',
 					'--tw-scale-x',
@@ -1508,16 +1624,21 @@ test('微信和支付宝只在公共样式开头重置 Tailwind 非继承变量�
 					'--tw-ring-color',
 					'--tw-border-style'
 				])
-					assert.equal(reset.get(prop), 'initial', prop)
-				assert.equal(reset.has('--brand'), false)
-				assert.equal(reset.has('--tw-manual'), false)
-				assert.equal(reset.has('--tw-backdrop-blur'), false)
+					assert.equal(properties.get(prop)?.get('inherits'), 'false', prop)
+				assert.equal(properties.get('--tw-border-style').get('initial-value'), 'solid')
+				assert.equal(properties.get('--tw-translate-x').get('initial-value'), '0')
+				assert.equal(properties.get('--tw-scale-x').get('initial-value'), '1')
+				assert.equal(properties.has('--brand'), false)
+				assert.equal(properties.has('--tw-manual'), false)
+				assert.equal(properties.has('--tw-backdrop-blur'), false)
 			}
-			if (componentLocalStyles)
-				assert.doesNotMatch(
-					(await plugins.classes.transform(page, fixture.page)).code,
-					/\[class\]/
-				)
+			const rules = componentLocalStyles
+				? (await plugins.classes.transform(page, fixture.page)).code
+				: css
+			if (componentLocalStyles) assert.doesNotMatch(rules, /@property|\[class\]/)
+			assert.match(rules, /\.border-2\s*\{\s*border-style:\s*var\(--tw-border-style, solid\)/)
+			assert.match(rules, /\.border-dashed\s*\{\s*--tw-border-style:\s*dashed/)
+			assert.doesNotMatch(rules, /--tw-border-style:\s*(?:solid|initial)|!important/)
 		}
 	}
 	for (const platform of ['web', 'app-android', 'mp-baidu']) {
@@ -1526,11 +1647,11 @@ test('微信和支付宝只在公共样式开头重置 Tailwind 非继承变量�
 	}
 })
 
-test('微信和支付宝只用 @apply 时也重置非继承变量，不额外输出类，修改后移除旧变量', async (t) => {
+test('微信和支付宝只用 @apply 时也注册非继承变量，不额外输出类，修改后移除旧变量', async (t) => {
 	const page = `<template><view class="parent"><view class="child border-2px" /></view></template>
 <style>
 .parent { @apply translate-x-3; @apply border-dashed; }
-.child { @apply translate-y-8; @apply border-[2px]; }
+.child { @apply translate-y-8; @apply border-[2px]; @apply filter; }
 /* #ifdef WEB */
 .desktop { @apply shadow-lg; }
 /* #endif */
@@ -1540,17 +1661,24 @@ test('微信和支付宝只用 @apply 时也重置非继承变量，不额外输
 			const fixture = await createFixture(t, { page })
 			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
 			const { css } = await compileApp(plugins.app, fixture.app)
-			assert.match(css, /--tw-translate-x:\s*initial/)
-			assert.match(css, /--tw-translate-y:\s*initial/)
-			assert.match(css, /--tw-border-style:\s*initial/)
-			assert.doesNotMatch(css, /--tw-shadow:|\.translate-[xy]-|\.border-(dashed|2px)\b/)
+			for (const prop of ['translate-x', 'translate-y', 'border-style', 'blur'])
+				assert.ok(css.includes('@property --tw-' + prop), prop)
+			assert.doesNotMatch(css, /\[class\]|\.filter\s*\{|--tw-drop-shadow-alpha\b/)
+			assert.doesNotMatch(css, /--tw-shadow\b|\.translate-[xy]-|\.border-(dashed|2px)\b/)
+			const applied = await plugins.apply.transform(
+				'.parent { @apply border-dashed; } .child { @apply border-[2px]; }',
+				fixture.page + '?vue&type=style&index=0&lang.css'
+			)
+			assert.doesNotMatch(applied.code, /@property|\[class\]|--tw-border-style:\s*initial/)
+			assert.match(applied.code, /\.parent\s*\{[^}]*--tw-border-style:\s*dashed/)
+			assert.match(applied.code, /\.child\s*\{[^}]*var\(--tw-border-style, solid\)/)
 			await writeFile(
 				fixture.page,
 				page.replace('translate-x-3', 'scale-x-75').replace('translate-y-8', 'scale-y-50')
 			)
 			plugins.app.watchChange(fixture.page)
 			const updated = await compileApp(plugins.app, fixture.app)
-			assert.match(updated.css, /--tw-scale-x:\s*initial/)
+			assert.match(updated.css, /@property --tw-scale-x\s*\{[^}]*inherits:\s*false/)
 			assert.doesNotMatch(updated.css, /--tw-translate-|\.scale-[xy]-/)
 		}
 	}
@@ -3186,7 +3314,7 @@ test('小程序 @apply 遇到皮肤直接覆盖颜色别名时保留外层变量
 	}
 })
 
-test('小程序只通过 @apply 使用自定义组合工具类时也重置非继承变量', async (t) => {
+test('小程序只通过 @apply 使用自定义组合工具类时也注册非继承变量', async (t) => {
 	const fixture = await createFixture(t, {
 		theme: `@utility horizontal { @apply translate-x-2; }
 			@utility vertical { @apply translate-y-4; }
@@ -3198,9 +3326,10 @@ test('小程序只通过 @apply 使用自定义组合工具类时也重置非继
 		for (const componentLocalStyles of [true, false]) {
 			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
 			const { css } = await compileApp(plugins.app, fixture.app)
-			assert.match(css, /\[class\]\s*\{[^}]*--tw-translate-x:\s*initial/)
-			assert.match(css, /--tw-translate-y:\s*initial/)
-			assert.match(css, /--tw-border-style:\s*initial/)
+			assert.doesNotMatch(css, /\[class\]/)
+			assert.match(css, /@property --tw-translate-x\s*\{[^}]*inherits:\s*false/)
+			assert.match(css, /@property --tw-translate-y\s*\{[^}]*inherits:\s*false/)
+			assert.match(css, /@property --tw-border-style\s*\{[^}]*inherits:\s*false/)
 			assert.doesNotMatch(css, /\.(?:horizontal|vertical|translate-[xy]-|dark-framed-)/)
 		}
 	}

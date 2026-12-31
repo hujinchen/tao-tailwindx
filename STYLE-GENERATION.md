@@ -107,6 +107,10 @@ App.uvue → app-classes.ts → 全局样式
 - 内部节点定制需要组件允许对应样式来源，或提供有效的 `externalClasses` 通道。
 - 公共 inline 声明只保证生成 CSS；`customAttributes` 只负责绑定处类名转换，都不会穿透默认 `isolated` 隔离。
 
+在 uni-app x 5.42 样式隔离 2.0 下，插件保留入口的 `:root`，微信小程序编译器将其转换为 `app.wxss` 中的 `page`。页面样式里的 `.border[class]` 等选择器由框架生成。插件不再生成单独的 `[class]` 重置规则，Tailwind 内部变量的注册方式见 [小程序组合工具类](./CONFIGURATION.md#小程序组合工具类)。
+
+微信小程序启用 `root-portal` 后，弹层可能无法继承 `page` 上的主题变量。`text-white!` 仍依赖 `var(--color-white)`，`!` 只提高声明优先级。需要跟随主题时，在传送内容的根节点补齐所需变量。固定白色可用 `text-[#fff]`。如果需要用 `text-[#fff]!` 覆盖组件默认色，注意它也会覆盖调用方传入的普通颜色类。
+
 具体来源可见范围和优先级见 [uni-app x 样式隔离说明](https://doc.dcloud.net.cn/uni-app-x/css/common/style-isolation.html)，按目标 SDK、平台和组件配置验收。
 
 ## 热更新与验收

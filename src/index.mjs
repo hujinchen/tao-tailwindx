@@ -63,7 +63,7 @@ export function uniAppXTailwind(options = {}) {
 		conditionContext,
 		nativeMedia: isAppVapor541(conditionContext),
 		liftMedia: conditionContext.APP || conditionContext.MP,
-		resetVariables: conditionContext.MP_WEIXIN || conditionContext.MP_ALIPAY,
+		registerProperties: conditionContext.MP_WEIXIN || conditionContext.MP_ALIPAY,
 		customAttributes: options.customAttributes ?? {},
 		componentLocalStyles: options.componentLocalStyles ?? true,
 		utsRenameRetry: options.utsRenameRetry ?? false,
@@ -108,7 +108,7 @@ export function uniAppXTailwind(options = {}) {
 		sourceRevision: 0,
 		appStyleSources: new Map(),
 		appStyleOutputs: new Map(),
-		entryKeyframes: new Map(),
+		entryStyles: new Map(),
 		applyKeyframes: new Map(),
 		applyOutputs: new Map(),
 		include: options.include ?? [/\.(?:css|pcss|postcss)$/],
@@ -352,7 +352,7 @@ export function uniAppXTailwind(options = {}) {
 				else if (code !== config.appStyleOutputs.get(id)?.result.code) {
 					config.appStyleSources.delete(id)
 					config.appStyleOutputs.delete(id)
-					config.entryKeyframes.delete(styleModuleKey(id))
+					config.entryStyles.delete(styleModuleKey(id))
 					return null
 				}
 				const source = config.appStyleSources.get(id)
@@ -365,7 +365,11 @@ export function uniAppXTailwind(options = {}) {
 				const compiled = await compileEntry(config, checkedSources)
 				if (config.buildSourceRevision != null)
 					config.buildSourceRevision = config.localStylesRevision
-				config.entryKeyframes.set(styleModuleKey(id), compiled.keyframes)
+				// 按样式块记录，入口缓存失效后仍能清洗已经展开的 CSS。
+				config.entryStyles.set(styleModuleKey(id), {
+					keyframes: compiled.keyframes,
+					properties: compiled.properties
+				})
 				addWatchFiles(this, [
 					config.entry,
 					...compiled.dependencies,
@@ -639,8 +643,9 @@ export function uniAppXTailwind(options = {}) {
 
 				const scopeId = new URLSearchParams(id.split('?')[1]).get('scoped')
 				const moduleKey = styleModuleKey(id)
+				const entry = config.entryStyles.get(moduleKey)
 				const tailwindKeyframes = new Set([
-					...(config.entryKeyframes.get(moduleKey) ?? []),
+					...(entry?.keyframes ?? []),
 					...(config.applyKeyframes.get(moduleKey) ?? [])
 				])
 				const cssModule = extractCssModule(code)
@@ -655,6 +660,7 @@ export function uniAppXTailwind(options = {}) {
 							scopeId,
 							preserveVueScope: isWebPlatform,
 							preserveRootSelectors: isWebPlatform,
+							properties: entry?.properties,
 							tailwindKeyframes,
 							removeKeyframes: false,
 							removeAnimations: false
@@ -676,6 +682,7 @@ export function uniAppXTailwind(options = {}) {
 						scopeId,
 						preserveVueScope: isWebPlatform,
 						preserveRootSelectors: isWebPlatform,
+						properties: entry?.properties,
 						tailwindKeyframes
 					},
 					id
@@ -835,7 +842,7 @@ async function normalizeTailwindAnimations(root, config) {
 	return root
 }
 
-function normalizeTailwindUtilities(root, config, reset = null) {
+function normalizeTailwindUtilities(root, config, properties = null) {
 	const sources = new Map()
 	const generated = ({ source }, directive) => {
 		if (source?.start?.offset == null || source.end?.offset == null) return false
@@ -913,17 +920,17 @@ function normalizeTailwindUtilities(root, config, reset = null) {
 			if (variables?.colors.has(node.prop)) node.value = variables.colors.get(node.prop)
 			palette.set(node.prop, node.value)
 		})
-	// 小程序会移除 @property 和通配初始化规则。按本次编译的初始值补回退，
-	// 让同一节点的其他工具类仍能覆盖变量，@apply 在拆分探针前也走这里。
+	// 仅入口收集 Tailwind 的非继承注册。局部工具类和 @apply 也保留 var 回退值，
+	// 以便不识别 @property 的渲染器在变量缺失时使用默认值。
 	const initialValues = new Map()
 	if (config.conditionContext.MP)
 		root.walkAtRules('property', (node) => {
 			if (!node.params.startsWith('--tw-') || !generated(node)) return
 			if (
-				reset &&
+				properties &&
 				node.nodes.some((child) => child.prop === 'inherits' && child.value === 'false')
 			)
-				reset.append({ prop: node.params, value: 'initial' })
+				properties.add(node.params)
 			const initial = node.nodes.find((child) => child.prop === 'initial-value')
 			if (initial) initialValues.set(node.params, initial.value)
 		})
@@ -1341,7 +1348,7 @@ const leadingClass =
 const variableUtility = new RegExp(
 	'(?:^|:)!?-?(?:' +
 		'translate|rotate|skew|scale|transform|border|divide|outline|space|ring|inset-ring|' +
-		'shadow|inset-shadow|text-shadow|from|via|to|mask|backdrop|blur|brightness|contrast|' +
+		'shadow|inset-shadow|text-shadow|from|via|to|mask|backdrop|filter|blur|brightness|contrast|' +
 		'drop-shadow|grayscale|hue-rotate|invert|saturate|sepia|contain|duration|ease|font|' +
 		'tracking|leading|snap|touch|scrollbar|diagonal|lining|oldstyle|ordinal|proportional|' +
 		'slashed|stacked|tabular)(?:-|!?$)'
@@ -1396,7 +1403,7 @@ async function compileEntryFresh(config, checkedSources) {
 	// 扫描器会漏掉紧贴分号的 @apply 末项。只补可能生成 @property 的工具类，
 	// 避免普通间距、颜色等使入口重复编译。独占类在登记类名前裁掉。
 	const applyCandidates = new Set()
-	if (config.resetVariables) {
+	if (config.registerProperties) {
 		// 自定义 @utility 也可能通过 @apply 组合这些工具类，包含以 -* 结尾的函数式写法。
 		const customUtilities = []
 		source.walkAtRules('utility', (node) => {
@@ -1461,12 +1468,23 @@ async function compileEntryFresh(config, checkedSources) {
 			inactiveAnimations
 		)
 	if (config.sourceRevision !== revision) return compileEntry(config)
-	if (inactive.size)
+	const usedVariables = new Set()
+	const collectVariables = ({ prop, value }) => {
+		if (prop.startsWith('--tw-')) usedVariables.add(prop)
+		if (value.includes('--tw-'))
+			for (const match of value.matchAll(/var\(\s*(--tw-[\w-]+)/g))
+				usedVariables.add(match[1])
+	}
+	if (inactive.size || applyCandidates.size)
 		walkTailwindUtilityRules(initialResult.root, (rule) => {
 			const selectors = postcss.list.comma(rule.selector)
 			const kept = selectors.filter((selector) => {
 				const match = selector.match(leadingClass)
-				return !match || !inactive.has(decodeCssClassName(match[1]))
+				if (!match) return true
+				const candidate = decodeCssClassName(match[1])
+				// @apply 和脚本可能引用同一候选。选择器是否保留不影响 @apply 所需的注册。
+				if (applyCandidates.has(candidate)) rule.walkDecls(collectVariables)
+				return !inactive.has(candidate)
 			})
 			if (!kept.length) rule.remove()
 			else if (kept.length !== selectors.length) rule.selector = kept.join(', ')
@@ -1480,6 +1498,7 @@ async function compileEntryFresh(config, checkedSources) {
 		originalCandidates,
 		compiledRules,
 		root: globalRoot,
+		properties,
 		utilityRules
 	} = collectGeneratedClassNames(normalizedRoot, config, effectGroups, effectSelectors)
 	// App 的 rgba 不接受百分比，物理间距也无法从一个变量分别取出两侧。
@@ -1561,12 +1580,19 @@ async function compileEntryFresh(config, checkedSources) {
 		? { ...styles, compiledRules }
 		: { aliasesByFile: new Map() }
 	const excludedNames = new Set([...excludedCandidates].map(toSafeClassName))
+	// 局部工具类和未被引用的脚本候选都会移出公共样式，只有前者还需要注册。
+	const localNames = new Set()
+	if (properties?.size)
+		for (const aliases of localStyles.aliasesByFile.values())
+			for (const name of aliases.values()) localNames.add(name)
 	// 仅裁剪有 Tailwind 来源证据的 utility 规则，保留局部 @apply 依赖的主题变量和基础定义。
 	// 若重新用排除后的候选编译，Tailwind 会同时删除仅被局部工具类引用的主题变量。
 	for (const [rule, selectors] of utilityRules) {
 		const kept = [...selectors].filter(([, name]) => !excludedNames.has(name))
 		if (kept.length > 0) rule.selector = kept.map(([selector]) => selector).join(', ')
 		else {
+			if (localNames.size && [...selectors.values()].some((name) => localNames.has(name)))
+				rule.walkDecls(collectVariables)
 			let parent = rule.parent
 			rule.remove()
 			while (parent?.type === 'atrule' && parent.nodes?.length === 0) {
@@ -1575,6 +1601,22 @@ async function compileEntryFresh(config, checkedSources) {
 				parent = next
 			}
 		}
+	}
+	// Tailwind 会整组注册 @property，只保留公共样式、局部工具类和 @apply 读写的变量。
+	if (properties?.size) {
+		globalRoot.walkDecls(collectVariables)
+		// 支付宝 mini-pkg-builder 0.108.16 的 Web 和 concurrent 模式拒绝顶层 @property，
+		// 原生模式只接受指定设备尺寸的媒体查询。用非零屏宽包住注册，避免影响普通规则。
+		const media = config.conditionContext.MP_ALIPAY
+			? postcss.atRule({ name: 'media', params: 'not (device-width: 0px)' })
+			: null
+		globalRoot.walkAtRules('property', (node) => {
+			if (!usedVariables.has(node.params)) {
+				properties.delete(node.params)
+				node.remove()
+			} else media?.append(node)
+		})
+		if (media?.nodes?.length) globalRoot.append(media)
 	}
 	warnIfNativeDarkVariantRemoved(initialResult.css, config, config.entry)
 	const css = globalRoot.toString()
@@ -1595,6 +1637,7 @@ async function compileEntryFresh(config, checkedSources) {
 	)
 	config.compiledEntryResult = {
 		css,
+		properties,
 		effectSelectors,
 		dependencies: [...dependencies],
 		keyframes: collectTailwindKeyframes(globalRoot)
@@ -1703,12 +1746,12 @@ function collectTailwindDependencies(result, dependencies, directories) {
 
 function collectGeneratedClassNames(root, config, effectGroups, effectSelectors) {
 	const originalCandidates = new Map()
-	// 通配符不能通过 WXSS 编译。仅在公共样式开头重置非继承变量，后面的工具类可以正常组合。
-	const reset = config.resetVariables ? postcss.rule({ selector: '[class]' }) : null
+	const properties = config.registerProperties ? new Set() : null
 	const sanitized = sanitize(
-		normalizeTailwindUtilities(root, config, reset),
+		normalizeTailwindUtilities(root, config, properties),
 		{
 			...config,
+			properties,
 			effectGroups,
 			effectSelectors,
 			// 在唯一一次清洗中登记原始类名，同时保留冲突检查与局部归属映射。
@@ -1719,7 +1762,6 @@ function collectGeneratedClassNames(root, config, effectGroups, effectSelectors)
 		},
 		config.entry
 	)
-	if (reset?.nodes.length) sanitized.prepend(reset)
 	if (config.liftMedia) liftNativeVariants(sanitized, config)
 	const classNames = new Set()
 	const compiledRules = new Map()
@@ -1746,7 +1788,14 @@ function collectGeneratedClassNames(root, config, effectGroups, effectSelectors)
 			compiledRules.set(match[1], (compiledRules.get(match[1]) ?? '') + output.toString())
 		}
 	})
-	return { classNames, originalCandidates, compiledRules, root: sanitized, utilityRules }
+	return {
+		classNames,
+		originalCandidates,
+		compiledRules,
+		root: sanitized,
+		properties,
+		utilityRules
+	}
 }
 
 async function getExpandedEntry(config) {
