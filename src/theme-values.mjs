@@ -69,12 +69,18 @@ export function themeValuesPlugin(options) {
 	// 已存在的路径使用文件系统返回的实际大小写，避免把同一个 CSS 当作输出。
 	const canonical = (file) => (existsSync(file) ? realpathSync.native(file) : resolve(file))
 	const inputPaths = input.map((file) => resolve(file))
-	const inputs = new Set(inputPaths.map(canonical))
 	const outputPath = resolve(options.output)
-	if (inputs.has(canonical(outputPath))) {
-		throw new Error('[uniappx-tailwind] themeValues.output 不能覆盖输入 CSS 文件')
+	const resolveInputs = () => {
+		const inputs = new Set(inputPaths.map(canonical))
+		if (inputs.has(canonical(outputPath))) {
+			throw new Error('[uniappx-tailwind] themeValues.output 不能覆盖输入 CSS 文件')
+		}
+		return inputs
 	}
+	let inputs = resolveInputs()
 	const sync = () => {
+		// 输入可能在插件初始化后才创建，解析 CSS 前更新真实路径，出错后仍能收到后续变更。
+		inputs = resolveInputs()
 		const values = new Map()
 		for (const inputPath of inputPaths) {
 			for (const [name, value] of parseThemeValues(readFileSync(inputPath, 'utf8'))) {
@@ -88,7 +94,7 @@ export function themeValuesPlugin(options) {
 		writeFileSync(outputPath, next)
 	}
 	const syncChangedFile = (file) => {
-		if (inputs.has(canonical(file))) sync()
+		if (inputPaths.includes(resolve(file)) || inputs.has(canonical(file))) sync()
 	}
 	return {
 		name: 'uniappx-tailwind-theme-values',

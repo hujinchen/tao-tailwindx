@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -135,6 +144,27 @@ test('主题导出按文件系统识别大小写，避免覆盖输入并识别�
 	writeFileSync(input, ':root { --brand: #abc; }')
 	plugin.watchChange(alias)
 	assert.equal((await readValues(output)).get('light::root:--brand'), '#abc')
+})
+
+test('主题输入在插件初始化后创建时，按真实路径刷新并阻止覆盖源文件', async (t) => {
+	const directory = mkdtempSync(join(tmpdir(), 'tailwind-theme-link-'))
+	t.after(() => rmSync(directory, { recursive: true, force: true }))
+	const source = join(directory, 'source')
+	const link = join(directory, 'link')
+	mkdirSync(source)
+	symlinkSync(source, link, 'junction')
+	const input = join(link, 'theme.css')
+	const file = join(source, 'theme.css')
+	const output = join(directory, 'theme.ts')
+	const plugin = themePlugin(input, output)
+	const conflict = themePlugin(input, file)
+	writeFileSync(file, 'page { --brand: #123; }')
+	plugin.configResolved()
+	writeFileSync(file, 'page { --brand: #abc; }')
+	plugin.watchChange(file)
+	assert.equal((await readValues(output)).get('light:page:--brand'), '#abc')
+	assert.throws(() => conflict.configResolved(), /不能覆盖/)
+	assert.equal(readFileSync(file, 'utf8'), 'page { --brand: #abc; }')
 })
 
 test('主题导出拒绝无法表达的条件和空变量，失败时保留已有产物', () => {
