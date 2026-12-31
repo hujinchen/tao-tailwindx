@@ -4,7 +4,7 @@ import { dirname, extname, resolve } from 'node:path'
 import scssParser from 'postcss-scss'
 import { toSafeClassName } from './class-name.mjs'
 import { collectScriptImports } from './script-imports.mjs'
-import { filterConditions } from './conditions.mjs'
+import { filterConditions, isAppVapor541 } from './conditions.mjs'
 import { decodeClassAttributeValues, templateNegations, tokenizeScript } from './class-values.mjs'
 import { scanSfc } from './sfc.mjs'
 
@@ -31,8 +31,31 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 	const candidates = new Map()
 	const imports = new Set()
 	const nonClassCandidates = new Set()
+	const effectGroups = new Set()
 	const inactiveCandidates = new Set()
-	const scan = (value) => scanner.getCandidatesWithPositions({ file, extension, content: value })
+	const scan = (value, active = true) => {
+		const matches = scanner.getCandidatesWithPositions({ file, extension, content: value })
+		// 仅记录同一段 class 字符串中一起使用的效果，避免对整个工程做颜色和尺寸的笛卡尔积。
+		if (active && isAppVapor541(conditionContext)) {
+			let end = 0
+			let group = []
+			for (const { candidate, position } of matches) {
+				if (/\S/.test(value.slice(end, position))) {
+					if (group.length > 1) effectGroups.add(group.join(' '))
+					group = []
+				}
+				if (
+					/(?:^|:)!?(?:(?:inset-)?(?:shadow|ring)|bg-linear|from|via|to)(?:-|$)/.test(
+						candidate
+					)
+				)
+					group.push(candidate)
+				end = position + candidate.length
+			}
+			if (group.length > 1) effectGroups.add(group.join(' '))
+		}
+		return matches
+	}
 	// 复用 import 分析的词法结果，按位置区分逻辑取反和字符串中的同名工具类。
 	function scanScript(script) {
 		const tokens = tokenizeScript(script)
@@ -66,6 +89,12 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 		if (css.trim() || /\bsrc\s*=/.test(block.attributes)) hasStyle = true
 		if (!css.includes('@apply')) continue
 		scssParser.parse(css, { from: file }).walkAtRules('apply', (node) => {
+			if (
+				isAppVapor541(conditionContext) &&
+				node.params.includes('shadow-') &&
+				node.params.includes('/(--')
+			)
+				effectGroups.add(node.params)
 			for (const candidate of node.params.trim().split(/\s+/))
 				nonClassCandidates.add(candidate)
 		})
@@ -77,7 +106,7 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 		const original =
 			decoded === scanContent
 				? null
-				: new Set(scan(scanContent).map(({ candidate }) => candidate))
+				: new Set(scan(scanContent, false).map(({ candidate }) => candidate))
 		const negations = isSfc ? templateNegations(decoded) : null
 		for (const { candidate, position } of scan(decoded)) {
 			if (negations?.has(position)) {
@@ -90,7 +119,7 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 	}
 	// Tailwind 直接扫描磁盘，条件编译用等长空白遮住了当前平台禁用的候选。
 	if (source !== content)
-		for (const { candidate, position } of scan(content))
+		for (const { candidate, position } of scan(content, false))
 			if (source[position] === ' ') inactiveCandidates.add(candidate)
 	return {
 		file,
@@ -101,6 +130,7 @@ async function readSourceRecord(file, signature, conditionContext, customAttribu
 		candidates,
 		encodedCandidates,
 		nonClassCandidates,
+		effectGroups,
 		inactiveCandidates,
 		imports,
 		dependencies: null
@@ -168,6 +198,7 @@ export async function collectSourceCache(
 						'candidates',
 						'encodedCandidates',
 						'nonClassCandidates',
+						'effectGroups',
 						'inactiveCandidates',
 						'imports'
 					].every(
@@ -195,9 +226,9 @@ export async function collectSourceCache(
 	}
 }
 
-// 在转成安全类名之前排除未启用分支和逻辑取反，避免误报同名冲突。
-export function collectInactiveCandidates(records, source) {
-	const inactive = new Set()
+// 类名转换前排除未启用分支、逻辑取反和只为 @apply 补录的候选，避免误报同名冲突。
+export function collectInactiveCandidates(records, source, applyCandidates) {
+	const inactive = new Set(applyCandidates)
 	for (const record of records.values())
 		for (const name of record.inactiveCandidates) inactive.add(name)
 	if (!inactive.size) return inactive

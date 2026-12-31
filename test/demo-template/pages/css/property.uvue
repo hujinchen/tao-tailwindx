@@ -95,7 +95,7 @@
 						</view>
 					</view>
 					<!-- #endif -->
-					<!-- #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41) -->
+					<!-- #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41) -->
 					<view
 						v-else-if="demo.kind === 'grid' || demo.kind === 'grid-item' || sample.grid"
 						class="grid-stage"
@@ -395,7 +395,7 @@
 					</view>
 					<view v-else-if="demo.kind === 'animation'" class="animation-stage">
 						<view
-							:key="replayKey"
+							v-if="animationVisible"
 							class="animation-subject"
 							:class="[
 								sample.className,
@@ -417,7 +417,7 @@
 					<!-- #ifdef WEB -->
 					<view v-else-if="demo.kind === 'composition'" class="animation-stage">
 						<view
-							:key="replayKey"
+							v-if="animationVisible"
 							class="composition-subject"
 							:class="sample.className"
 							:style="{ animationPlayState: running ? 'running' : 'paused' }"
@@ -497,12 +497,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { cssDemos } from './catalog'
 
 const demo = ref(cssDemos[0])
-// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 const isGridItem = computed(
 	() => demo.value.kind === 'grid-item' || demo.value.property === 'align-self'
 )
@@ -558,7 +558,7 @@ watch(caseQuery, () => {
 })
 const changed = ref(false)
 const running = ref(false)
-const replayKey = ref(0)
+const animationVisible = ref(true)
 const fixedVisible = ref(false)
 const tapMessage = ref('点击预览区，查看事件接收位置')
 
@@ -591,10 +591,13 @@ onLoad((options) => {
 	uni.setNavigationBarTitle({ title: found.title })
 })
 
-/** 重建动画节点，从首帧重新播放，有限次动画也可重复观察。 */
+/** 小程序的普通节点更新 key 不会重建，分两次渲染让有限次动画也能重播。 */
 function replay() {
-	replayKey.value++
+	animationVisible.value = false
 	running.value = true
+	nextTick(() => {
+		animationVisible.value = true
+	})
 }
 
 /** 文本布局使用真实换行和长单词，避免只有一行而看不出属性效果。 */

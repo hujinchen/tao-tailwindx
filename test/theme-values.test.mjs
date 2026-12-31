@@ -147,10 +147,13 @@ test('主题导出拒绝无法表达的条件和空变量，失败时保留已�
 		for (const css of [
 			'page { --brand: ; }',
 			'@media (min-width: 600px) { page { --brand: #fff; } }',
-			'@supports (display: grid) { page { --brand: #fff; } }'
+			'@supports (display: grid) { page { --brand: #fff; } }',
+			':root { --brand: #111; @media (prefers-color-scheme: dark) { --brand: #eee; } }',
+			'.skin { @supports (display: grid) { --brand: #fff; } }'
 		]) {
 			writeFileSync(input, css)
 			assert.throws(() => plugin.configResolved(), /主题变量/)
+			assert.throws(() => plugin.handleHotUpdate({ file: input }), /主题变量/)
 			assert.equal(readFileSync(output, 'utf8'), 'existing output')
 		}
 	} finally {

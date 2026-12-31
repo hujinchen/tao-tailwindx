@@ -248,8 +248,9 @@ test('App 阴影只取首层，ring 选取自身变量，Web 和小程序保留�
 	assert.equal(app.nodes[1].last.value, 'var(--tw-ring-shadow)')
 	assert.equal(app.last.last.value, layers)
 	assert.equal(sanitize(css, { nativeCss: false }).toString(), css)
-	const mp = sanitize(css, { conditionContext: { APP: false } })
-	assert.equal(mp.first.last.value, layers)
+	const mp = sanitize(css, { conditionContext: { MP: true } })
+	assert.equal(mp.first.first.value, layers)
+	assert.equal(mp.first.last.value, chain)
 	assert.equal(mp.nodes[1].last.value, chain)
 })
 
@@ -732,6 +733,19 @@ test('原生颜色混合将透明度乘以原颜色的 alpha，Web 保留原始�
 			() => sanitize(':root { --brand: ' + color + '; }', { colorVariables: ['--brand'] }),
 			/不透明/
 		)
+	}
+})
+
+test('非 Web 端混合静态命名色和透明色，动态颜色交给宿主解析', () => {
+	for (const [name, value] of [
+		['red', 'rgba(255,0,0,0.5)'],
+		['RebeccaPurple', 'rgba(102,51,153,0.5)'],
+		['transparent', 'rgba(0,0,0,0)'],
+		['currentColor', 'color-mix(in oklab, currentColor 50%, transparent)']
+	]) {
+		const css = '.x { color: color-mix(in oklab, ' + name + ' 50%, transparent); }'
+		assert.equal(sanitize(css).first.first.value, value)
+		assert.equal(sanitize(css, { nativeCss: false }).toString(), css)
 	}
 })
 

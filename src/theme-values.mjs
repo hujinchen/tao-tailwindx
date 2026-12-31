@@ -7,9 +7,14 @@ export function parseThemeValues(css) {
 	const values = new Map()
 	const root = postcss.parse(css)
 	root.walkRules((rule) => {
-		const declarations = rule.nodes.filter(
-			(node) => node.type === 'decl' && node.prop.startsWith('--')
-		)
+		const declarations = []
+		rule.walkDecls(/^--/, (declaration) => {
+			if (declaration.parent !== rule)
+				throw new Error(
+					`主题变量不支持嵌套条件或规则：${rule.selector} ${declaration.prop}`
+				)
+			declarations.push(declaration)
+		})
 		if (declarations.length === 0) return
 		const parent = rule.parent
 		const scheme =

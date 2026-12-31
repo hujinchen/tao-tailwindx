@@ -409,6 +409,45 @@ test('未启用分支的工具类不与当前类名碰撞', async (t) => {
 	assert.doesNotMatch(result.code, /background-image:\s*url\(a\/b.png\)/)
 })
 
+test('仅未启用分支引用的动画不生成关键帧，共用、显式和手写动画仍保留', async (t) => {
+	const page = `<template>
+		<!-- #ifdef WEB -->
+		<view class="animate-lab animate-spin animate-pulse animate-ping inline-grid" />
+		<!-- #endif -->
+		<view class="animate-shared" />
+	</template>`
+	const fixture = await createFixture(t, {
+		page,
+		theme: `@theme {
+			--animate-lab: lab 1s infinite;
+			--animate-shared: pulse 3s infinite;
+			@keyframes lab { to { width: 1rem; } }
+		}
+		@keyframes manual { to { opacity: 0.5; } }`,
+		inline: '@source inline("animate-ping");'
+	})
+	for (const componentLocalStyles of [true, false]) {
+		const plugins = getPlugins(fixture.entry, { componentLocalStyles }, 'app-android')
+		const compile = async () =>
+			(await compileApp(plugins.app, fixture.app, fixture.directory)).css
+		const before = await compile()
+		assert.doesNotMatch(before, /@keyframes (?:lab|spin)\b|--animate-lab|inline-grid/)
+		for (const name of ['pulse', 'ping', 'manual'])
+			assert.ok(before.includes('@keyframes ' + name))
+		await writeFile(fixture.page, page.replace('animate-shared', 'animate-lab'))
+		plugins.app.watchChange(fixture.page)
+		assert.match(await compile(), /@keyframes lab\b/)
+		await writeFile(fixture.page, page)
+		plugins.app.watchChange(fixture.page)
+		assert.doesNotMatch(await compile(), /@keyframes lab\b/)
+	}
+	const web = getPlugins(fixture.entry)
+	assert.match(
+		(await compileApp(web.app, fixture.app, fixture.directory)).css,
+		/@keyframes lab\b/
+	)
+})
+
 test('全局模式排除未启用分支的 dark 变体，保留生效变体和手写样式', async (t) => {
 	const fixture = await createFixture(t, {
 		theme: '@custom-variant dark (&:where(.dark, .dark *)); .inline-grid { color: red; }',
@@ -1131,6 +1170,672 @@ test('微信与支付宝的局部工具类、全局模式和 @apply 均保留 Gr
 	}
 })
 
+test('App 模板和 @apply 的阴影、外环、渐变及边框不依赖多层变量解析', async (t) => {
+	const samples = [
+		'shadow-lg/50',
+		'shadow-lg shadow-blue-500/50',
+		'ring-4 ring-blue-500',
+		'bg-linear-to-r from-blue-500 to-teal-500',
+		'border-4',
+		'border-4 border-dashed',
+		'shadow-lg/50 shadow-blue-500/50',
+		'bg-linear-to-r from-blue-500 via-purple-500 to-teal-500'
+	]
+	const style = samples.map((names, i) => `.a${i} { @apply ${names}; }`).join('\n')
+	const page = '<template><view class="' + samples.join(' ') + '" /></template>'
+	const fixture = await createFixture(t, { page })
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
+		const local = getPlugins(fixture.entry, {}, platform)
+		const global = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const post = local.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app)
+		const applied = await local.apply.transform(style, id)
+		for (const source of [
+			transformed.code.match(/<style>([\s\S]*?)<\/style>/)[1],
+			app.css,
+			applied.code
+		]) {
+			const css = post.transform(source, id).code
+			assert.doesNotMatch(
+				css,
+				/oklab\(from|var\(--tw-gradient-stops\)|box-shadow:\s*var\(--tw-ring-shadow\)/
+			)
+			assert.match(css, /rgba\(0,0,0,0\.5\)/)
+			assert.match(css, /box-shadow:\s*0 10px 15px -3px var\(--tw-shadow-color/)
+			assert.match(css, /--tw-shadow-color:\s*rgba\(43,127,255,0\.5\)/)
+			assert.match(css, /--tw-shadow-color-50:\s*rgba\(43,127,255,0\.25\)/)
+			assert.match(css, /box-shadow:\s*0 10px 15px -3px var\(--tw-shadow-color-50\)/)
+			assert.match(css, /box-shadow:\s*0 0 0 .*4px.*var\(--tw-ring-color/)
+			assert.match(css, /--tw-ring-color:\s*rgb\(43,127,255\)/)
+			assert.match(
+				css,
+				/linear-gradient\(var\(--tw-gradient-position\), var\(--tw-gradient-from/
+			)
+			assert.match(css, /--tw-gradient-from:\s*rgb\(43,127,255\)/)
+			assert.match(css, /--tw-gradient-to:\s*rgb\(0,187,167\)/)
+			assert.match(css, /var\(--tw-gradient-via\) var\(--tw-gradient-via-position, 50%\)/)
+			assert.match(css, /--tw-border-style:\s*solid/)
+			assert.match(css, /--tw-border-style:\s*dashed/)
+		}
+		assert.doesNotMatch(applied.code.match(/\.a5\s*\{[^}]+/)[0], /--tw-border-style:\s*solid/)
+	}
+})
+
+// 同时匹配单类和插件生成的同节点组合选择器，按输出顺序读取最终属性。
+function appEffectDeclarations(root, classes) {
+	const declarations = new Map()
+	root.walkRules((rule) => {
+		if (
+			rule.selector
+				.slice(1)
+				.split('.')
+				.every((name) => classes.includes(name))
+		)
+			rule.walkDecls((node) => declarations.set(node.prop, node.value))
+	})
+	return declarations
+}
+
+test('App Vapor 5.41 的主题色阴影、外环和渐变直接读当前皮肤，百分比与原始透明度相乘', async (t) => {
+	const samples = [
+		['shadow-lg shadow-brand/50', 'box-shadow', 'rgba(var(--brand-rgb),0.5)'],
+		[
+			'shadow-lg shadow-blue-500/(--alpha)',
+			'box-shadow',
+			'rgba(43,127,255,var(--tw-alpha-alpha))'
+		],
+		['shadow-lg/50 shadow-brand/50', 'box-shadow', 'rgba(var(--brand-rgb),0.25)'],
+		['ring-4 ring-brand/50', 'box-shadow', 'rgba(var(--brand-rgb),0.5)'],
+		[
+			'inset-shadow-sm inset-shadow-brand/50',
+			'box-shadow',
+			'inset 0 2px 4px rgba(var(--brand-rgb),0.5)'
+		],
+		[
+			'inset-shadow-sm/50 inset-shadow-blue-500/50',
+			'box-shadow',
+			'inset 0 2px 4px rgba(43,127,255,0.25)'
+		],
+		['bg-[#ff000080]/(--alpha)', 'background-color', 'rgba(255,0,0,0.150588)'],
+		['bg-linear-to-r from-brand to-teal-500', 'background-image', 'var(--brand)'],
+		[
+			'bg-linear-to-r from-linked/50 to-teal-500',
+			'background-image',
+			'rgba(var(--color-linked-rgb),0.5)'
+		],
+		['shadow-lg shadow-linked/50', 'box-shadow', 'rgba(var(--color-linked-rgb),0.5)'],
+		['shadow-lg/(--alpha) shadow-blue-500/50', 'box-shadow', 'rgba(43,127,255,0.15)'],
+		['shadow-lg/50 shadow-blue-500/(--alpha)', 'box-shadow', 'rgba(43,127,255,0.15)']
+	]
+	const style = samples.map(([classes], i) => `.a${i} { @apply ${classes}; }`).join('\n')
+	const page =
+		'<template>' +
+		samples.map(([classes]) => `<view class="${classes}"/>`).join('') +
+		'</template>'
+	const fixture = await createFixture(t, {
+		page,
+		theme: `@theme inline { --color-brand: var(--brand); }
+			@theme { --color-linked: var(--brand); }
+			:root { --brand: #2563eb; --alpha: 30%; }
+			.skin { --color-linked: #ffaa00; }`
+	})
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
+		const options = { colorVariables: ['--brand'] }
+		const local = getPlugins(fixture.entry, options, platform)
+		const global = getPlugins(
+			fixture.entry,
+			{ ...options, componentLocalStyles: false },
+			platform
+		)
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app)
+		const applied = await local.apply.transform(style, id)
+		const classes = [...transformed.code.matchAll(/class="([^"]+)"/g)].map((match) =>
+			match[1].split(' ')
+		)
+		for (const source of [
+			transformed.code.match(/<style>([\s\S]*?)<\/style>/)[1],
+			app.css,
+			applied.code
+		]) {
+			const root = postcss.parse(source)
+			for (const [i, [names, prop, expected]] of samples.entries()) {
+				const current = source === applied.code ? ['a' + i] : classes[i]
+				const value = appEffectDeclarations(root, current).get(prop)
+				if (names.startsWith('inset-shadow-')) assert.equal(value, expected)
+				assert.ok(value?.includes(expected), `${platform} ${names}: ${value}`)
+			}
+		}
+	}
+})
+
+test('App 的阴影透明度按皮肤相乘，子元素的内阴影、环和渐变不继承父级设置', async (t) => {
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const samples = [
+		'inset-shadow-sm/(--alpha)',
+		'shadow-lg/(--alpha) shadow-blue-500/(--alpha)',
+		'shadow-lg/(--alpha) shadow-blue-500/(--beta)',
+		'shadow-lg/50 shadow-[#ff000080]/(--alpha)',
+		'ring-4',
+		'inset-ring-4',
+		'inset-shadow-sm',
+		'bg-linear-to-r from-brand to-teal-500',
+		'bg-linear-to-r from-brand from-30% to-70% to-teal-500',
+		'ring-4 ring-blue-500',
+		'inset-shadow-sm inset-shadow-blue-500',
+		'inset-shadow-sm/50'
+	]
+	const style = samples.map((names, i) => `.a${i} { @apply ${names}; }`).join('\n')
+	const page = `<template><view class="ring-blue-500 inset-ring-blue-500 inset-shadow-blue-500 from-30% to-70%">
+		${samples.map((names) => `<view class="${names}" />`).join('')}
+	</view></template><style>${style}</style>`
+	const fixture = await createFixture(t, {
+		page,
+		theme: `@theme inline { --color-brand: var(--brand); }
+			:root { --brand: #2563eb; --alpha: 30%; --beta: 40%; }
+			.skin { --alpha: 60%; --beta: 80%; }`
+	})
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
+		for (const componentLocalStyles of [true, false]) {
+			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
+			const { css } = await compileApp(plugins.app, fixture.app)
+			const post = plugins.all.find(
+				(plugin) => plugin.name === 'uniappx-tailwind-vapor-compat'
+			)
+			const local = await plugins.classes.transform(page, fixture.page)
+			const applied = await plugins.apply.transform(style, id)
+			const utilities = componentLocalStyles
+				? local.code.match(/<style>([\s\S]*?)<\/style>/)[1].replace(style, '')
+				: css
+			const globals = postcss.parse(css)
+			const classes = [...local.code.matchAll(/class="([^"]+)"/g)]
+				.slice(1)
+				.map((match) => match[1].split(' '))
+			assert.equal(classes.length, samples.length)
+			for (const source of [utilities, applied.code]) {
+				const root = postcss.parse(post.transform(source, id).code)
+				const values = classes.map((names, i) =>
+					appEffectDeclarations(root, source === applied.code ? ['a' + i] : names)
+				)
+				for (const [i, channels, light, skin] of [
+					[0, 'inset 0 2px 4px rgba(0,0,0,', '0.3', '0.6'],
+					[1, '0 10px 15px -3px rgba(43,127,255,', '0.09', '0.36'],
+					[2, '0 10px 15px -3px rgba(43,127,255,', '0.12', '0.48'],
+					[3, '0 10px 15px -3px rgba(255,0,0,', '0.075294', '0.150588']
+				]) {
+					const value = values[i].get('box-shadow')
+					const alpha = value?.match(/var\((--[\w-]+)\)\)$/)?.[1]
+					assert.ok(alpha, `${platform} ${samples[i]}: ${value}`)
+					assert.equal(
+						value,
+						channels + 'var(' + alpha + '))',
+						platform + ' ' + samples[i]
+					)
+					const amounts = new Map()
+					globals.walkDecls(alpha, (node) =>
+						amounts.set(node.parent.selector, node.value)
+					)
+					assert.equal(amounts.get(':root'), light)
+					assert.equal(amounts.get('.skin'), skin)
+				}
+				assert.equal(values[4].get('--tw-ring-color'), '#000')
+				assert.equal(values[5].get('--tw-inset-ring-color'), '#000')
+				assert.equal(values[6].get('--tw-inset-shadow-color'), 'rgba(0,0,0,0.05)')
+				assert.equal(values[7].get('--tw-gradient-from-position'), '0%')
+				assert.equal(values[7].get('--tw-gradient-to-position'), '100%')
+				assert.equal(values[8].get('--tw-gradient-from-position'), '30%')
+				assert.equal(values[8].get('--tw-gradient-to-position'), '70%')
+				assert.equal(values[9].get('--tw-ring-color'), 'rgb(43,127,255)')
+				assert.equal(values[10].get('--tw-inset-shadow-color'), 'rgba(43,127,255,1)')
+				assert.equal(values[11].get('box-shadow'), 'inset 0 2px 4px rgba(0,0,0,0.5)')
+			}
+		}
+	}
+})
+
+test('App 换肤时按作用域计算透明度，页面与主题一起更新后仍保留同节点组合', async (t) => {
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const theme = `@theme inline { --color-brand: var(--brand); }
+		@theme { --color-linked: var(--brand); }
+		:root { --brand: #2563eb; --alpha: 30%; }
+		.skin { --color-linked: #ffaa00; --alpha: 60%; }`
+	const classes = 'bg-linear-to-r from-linked/50 via-brand to-teal-500'
+	const style = `.box { @apply ${classes}; }
+		.shade { @apply shadow-lg/(--alpha) shadow-blue-500/50; }
+		.bg { @apply bg-[#ff000080]/(--alpha); }`
+	const page = `<template><view class="${classes}"/><view class="shadow-lg shadow-brand/50"/></template>
+		<style>${style}</style>`
+	const fixture = await createFixture(t, { page, theme })
+	const plugins = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, 'app-android')
+	const post = plugins.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	const { css } = await compileApp(plugins.app, fixture.app)
+	const applied = await plugins.apply.transform(style, id)
+	assert.match(css, /--tw-alpha-alpha-x0_5:\s*0\.15;/)
+	assert.match(css, /\.skin\s*\{[^}]*--tw-alpha-alpha-x0_5:\s*0\.3;/)
+	assert.match(css, /\.skin\s*\{[^}]*--tw-alpha-alpha-x0_501961:\s*0\.301176;/)
+	assert.match(applied.code, /box-shadow:[^;]+rgba\(43,127,255,var\(--tw-alpha-alpha-x0_5\)\)/)
+	assert.doesNotMatch(css, /\.shadow-lg-alpha|\.shadow-blue-500-50|\.bg-ff000080-alpha/)
+	const gradient =
+		/background-image:[^;]+rgba\(var\(--color-linked-rgb\),0\.5\)[^;]+var\(--brand\)/
+	assert.match(applied.code, gradient)
+	const first = await plugins.classes.transform(page, fixture.page)
+	assert.match(first.code, gradient)
+	assert.match(first.code, /\.shadow-lg\.shadow-brand-50\s*\{/)
+	const next = page.replace(classes, 'bg-linear-to-r from-brand to-linked')
+	await writeFile(fixture.page, next)
+	await writeFile(fixture.entry, (await readFile(fixture.entry, 'utf8')).replace('60%', '80%'))
+	plugins.app.watchChange(fixture.page)
+	const changed = await plugins.classes.transform(next, fixture.page)
+	await plugins.apply.transform(style, id)
+	const output = post.transform(changed.code.match(/<style>([\s\S]*?)<\/style>/)[1], id).code
+	assert.match(output, /\.shadow-lg\.shadow-brand-50\s*\{/)
+	assert.match(output, /background-image:[^;]+var\(--brand\)[^;]+var\(--color-linked\)/)
+	assert.doesNotMatch(output, /\.via-brand\.from-linked-50/)
+	assert.match(
+		(await compileApp(plugins.app, fixture.app)).css,
+		/\.skin\s*\{[^}]*--tw-alpha-alpha-x0_5:\s*0\.4;/
+	)
+})
+
+test('小程序移除 @property 后，单轴变换、轮廓和渐变仍有默认值', async (t) => {
+	const classes = 'translate-x-3 scale-y-75 outline-2 bg-linear-to-r from-red-500 to-blue-500'
+	const page = '<template><view class="' + classes + '" /></template>'
+	const fixture = await createFixture(t, {
+		page,
+		theme: '.manual { translate: var(--tw-translate-x) 8px; }'
+	})
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const local = getPlugins(fixture.entry, {}, platform)
+		const global = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app, fixture.directory)
+		const applied = await local.apply.transform(
+			'.box { @apply ' + classes + '; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		assert.match(app.css, /\.manual\s*\{\s*translate:\s*var\(--tw-translate-x\) 8px/)
+		for (const css of [transformed.code, app.css, applied.code]) {
+			assert.doesNotMatch(css, /@property/)
+			assert.match(css, /translate:\s*var\(--tw-translate-x, 0\) var\(--tw-translate-y, 0\)/)
+			assert.match(css, /scale:\s*var\(--tw-scale-x, 1\) var\(--tw-scale-y, 1\)/)
+			assert.match(css, /outline-style:\s*var\(--tw-outline-style, solid\)/)
+			assert.match(css, /var\(--tw-gradient-from-position, 0%\)/)
+			assert.match(css, /var\(--tw-gradient-to-position, 100%\)/)
+		}
+	}
+})
+
+test('微信和支付宝只在公共样式开头重置 Tailwind 非继承变量，保留同级组合与主题继承', async (t) => {
+	const page =
+		'<template><view class="translate-x-3 scale-x-75 shadow-lg border-dashed"><view class="translate-y-8 scale-y-50 ring-2 border-2" /></view></template>'
+	const fixture = await createFixture(t, {
+		page,
+		theme: ':root { --brand: #123456; --tw-manual: 9; }'
+	})
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		for (const componentLocalStyles of [true, false]) {
+			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
+			const { css, id } = await compileApp(plugins.app, fixture.app)
+			const post = plugins.all.find(
+				(plugin) => plugin.name === 'uniappx-tailwind-vapor-compat'
+			)
+			for (const output of [css, post.transform(css, id).code]) {
+				const rules = postcss.parse(output).nodes.filter((node) => node.type === 'rule')
+				assert.equal(rules[0].selector, '[class]')
+				const reset = new Map(rules[0].nodes.map((node) => [node.prop, node.value]))
+				for (const prop of [
+					'--tw-translate-x',
+					'--tw-scale-x',
+					'--tw-shadow',
+					'--tw-ring-color',
+					'--tw-border-style'
+				])
+					assert.equal(reset.get(prop), 'initial', prop)
+				assert.equal(reset.has('--brand'), false)
+				assert.equal(reset.has('--tw-manual'), false)
+				assert.equal(reset.has('--tw-backdrop-blur'), false)
+			}
+			if (componentLocalStyles)
+				assert.doesNotMatch(
+					(await plugins.classes.transform(page, fixture.page)).code,
+					/\[class\]/
+				)
+		}
+	}
+	for (const platform of ['web', 'app-android', 'mp-baidu']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		assert.doesNotMatch((await compileApp(plugins.app, fixture.app)).css, /\[class\]/)
+	}
+})
+
+test('微信和支付宝只用 @apply 时也重置非继承变量，不额外输出类，修改后移除旧变量', async (t) => {
+	const page = `<template><view class="parent"><view class="child border-2px" /></view></template>
+<style>
+.parent { @apply translate-x-3; @apply border-dashed; }
+.child { @apply translate-y-8; @apply border-[2px]; }
+/* #ifdef WEB */
+.desktop { @apply shadow-lg; }
+/* #endif */
+</style>`
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		for (const componentLocalStyles of [true, false]) {
+			const fixture = await createFixture(t, { page })
+			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
+			const { css } = await compileApp(plugins.app, fixture.app)
+			assert.match(css, /--tw-translate-x:\s*initial/)
+			assert.match(css, /--tw-translate-y:\s*initial/)
+			assert.match(css, /--tw-border-style:\s*initial/)
+			assert.doesNotMatch(css, /--tw-shadow:|\.translate-[xy]-|\.border-(dashed|2px)\b/)
+			await writeFile(
+				fixture.page,
+				page.replace('translate-x-3', 'scale-x-75').replace('translate-y-8', 'scale-y-50')
+			)
+			plugins.app.watchChange(fixture.page)
+			const updated = await compileApp(plugins.app, fixture.app)
+			assert.match(updated.css, /--tw-scale-x:\s*initial/)
+			assert.doesNotMatch(updated.css, /--tw-translate-|\.scale-[xy]-/)
+		}
+	}
+})
+
+test('小程序静态命名色与十六进制阴影都使用尺寸透明度，动态颜色保持引用', async (t) => {
+	const classes =
+		'shadow-lg/50 shadow-[red] shadow-[#f00] inset-shadow-[rebeccapurple] text-shadow-[currentColor]'
+	const page = '<template><view class="' + classes + '" /></template>'
+	const fixture = await createFixture(t, { page })
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const local = await plugins.classes.transform(page, fixture.page)
+		const applied = await plugins.apply.transform(
+			'.box { @apply ' + classes + '; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		for (const { code } of [local, applied]) {
+			assert.equal(
+				code.match(/--tw-shadow-color:\s*rgba\(255,0,0,var\(--tw-shadow-alpha, 100%\)\)/g)
+					?.length,
+				2
+			)
+			assert.match(
+				code,
+				/--tw-inset-shadow-color:\s*rgba\(102,51,153,var\(--tw-inset-shadow-alpha, 100%\)\)/
+			)
+			assert.ok(
+				code.includes(
+					'color-mix(in srgb, currentColor var(--tw-text-shadow-alpha, 100%), transparent)'
+				)
+			)
+		}
+	}
+})
+
+test('小程序阴影尺寸和颜色透明度相乘，保留主题通道与各自的 alpha', async (t) => {
+	const classes =
+		'shadow-lg/50 shadow-blue-500/50 inset-shadow-sm/25 inset-shadow-brand/75 dark:shadow-brand/50'
+	const page = '<template><view class="' + classes + '" /></template>'
+	for (const theme of ['@theme', '@theme inline']) {
+		const fixture = await createFixture(t, {
+			page,
+			theme: ':root { --brand: #2563eb; } ' + theme + ' { --color-brand: var(--brand); }'
+		})
+		for (const platform of ['mp-weixin', 'mp-alipay']) {
+			const plugins = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, platform)
+			const local = await plugins.classes.transform(page, fixture.page)
+			const applied = await plugins.apply.transform(
+				'.box { @apply ' + classes + '; }',
+				fixture.page + '?vue&type=style&index=0&lang.css'
+			)
+			for (const { code } of [local, applied]) {
+				assert.doesNotMatch(code, /oklab\(|color-mix|@supports/)
+				assert.match(code, /var\(--tw-shadow-color, rgba\(0,0,0,0\.5\)\)/)
+				assert.match(code, /var\(--tw-inset-shadow-color, rgba\(0,0,0,0\.25\)\)/)
+				assert.match(
+					code,
+					/rgba\(43,127,255,calc\(0\.5 \* var\(--tw-shadow-alpha, 100%\)\)\)/
+				)
+				const channels =
+					theme === '@theme inline'
+						? 'var(--brand-rgb)'
+						: code === applied.code
+							? 'var(--color-brand-rgb, var(--brand-rgb))'
+							: 'var(--color-brand-rgb)'
+				assert.ok(
+					code.includes(
+						`rgba(${channels},calc(0.75 * var(--tw-inset-shadow-alpha, 100%)))`
+					)
+				)
+				assert.ok(
+					code
+						.split('@media')[1]
+						.includes(`rgba(${channels},calc(0.5 * var(--tw-shadow-alpha, 100%)))`)
+				)
+			}
+		}
+	}
+})
+
+test('小程序 HSL、百分比 RGB 和小数亮度 OKLCH 阴影叠加尺寸透明度', async (t) => {
+	const classes =
+		'shadow-lg/50 shadow-[hsl(120_100%_50%)] inset-shadow-[hsla(120,100%,50%,0.5)] ' +
+		'shadow-[rgb(100%_0%_0%)] text-shadow-[oklch(0.7_0.2_40)] dark:shadow-[hsl(120_100%_50%)]/50'
+	const page = '<template><view class="' + classes + '" /></template>'
+	const fixture = await createFixture(t, { page })
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const local = await plugins.classes.transform(page, fixture.page)
+		const applied = await plugins.apply.transform(
+			'.box { @apply ' + classes + '; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		for (const { code } of [local, applied]) {
+			assert.ok(code.includes('rgba(0,255,0,var(--tw-shadow-alpha, 100%))'))
+			assert.ok(code.includes('rgba(0,255,0,calc(0.5 * var(--tw-inset-shadow-alpha, 100%)))'))
+			assert.ok(code.includes('rgba(255,0,0,var(--tw-shadow-alpha, 100%))'))
+			assert.ok(code.includes('rgba(255,103,40,var(--tw-text-shadow-alpha, 100%))'))
+			assert.match(code, /@media[^@]*rgba\(0,255,0,calc\(0\.5 \* var\(--tw-shadow-alpha/)
+		}
+	}
+})
+
+test('小程序保留百分比透明度变量，覆盖背景、文字、外环和阴影的局部、全局与 @apply', async (t) => {
+	const classes = [
+		'bg-blue-500/(--opacity)',
+		'sm:bg-brand/(--opacity)',
+		'text-[#123456]/[var(--opacity)]!',
+		'ring-red-500/(--opacity)',
+		'bg-[rgba(255,0,0,0.5)]/(--opacity)',
+		'shadow-lg/(--opacity)',
+		'dark:shadow-brand/(--opacity)',
+		'sm:inset-shadow-sm/[var(--opacity,35%)]',
+		'bg-blue-500/[var(--missing,var(--opacity,30%))]',
+		'ring-brand/[calc(var(--opacity)*0.5)]',
+		'shadow-lg/[var(--missing,var(--opacity))]',
+		'shadow-lg/[calc(var(--opacity)*0.5)]',
+		'bg-current/50',
+		'shadow-current/50',
+		'text-[color:var(--ink)]/25',
+		'shadow-[0_2px_5px_#123456]/50'
+	]
+	const page = '<template><view class="' + classes.join(' ') + '" /></template>'
+	const fixture = await createFixture(t, {
+		page,
+		theme: ':root { --brand: #2563eb; } @theme inline { --color-brand: var(--brand); }'
+	})
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	const style = classes
+		.map((name, index) => '.c' + index + ' { @apply ' + name + '; }')
+		.join('\n')
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const options = { colorVariables: ['--brand'] }
+		const local = getPlugins(fixture.entry, options, platform)
+		const global = getPlugins(
+			fixture.entry,
+			{ ...options, componentLocalStyles: false },
+			platform
+		)
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app)
+		const applied = await local.apply.transform(style, id)
+		const post = local.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		for (const css of [
+			transformed.code.split('<style>')[1].split('</style>')[0],
+			app.css,
+			applied.code
+		]) {
+			const output = post.transform(css, id).code
+			assert.doesNotMatch(output, /@supports|oklab\(from/)
+			assert.match(output, /background-color:\s*rgba\(43,127,255,var\(--opacity\)\)/)
+			assert.match(output, /@media[^@]*rgba\(var\(--brand-rgb\),var\(--opacity\)\)/)
+			assert.match(output, /color:\s*rgba\(18,52,86,var\(--opacity\)\)\s*!important/)
+			assert.match(output, /--tw-ring-color:\s*rgba\(251,44,54,var\(--opacity\)\)/)
+			assert.ok(output.includes('rgba(255,0,0,calc(0.5 * var(--opacity)))'))
+			assert.ok(output.includes('var(--tw-shadow-color, rgba(0,0,0,var(--opacity)))'))
+			assert.ok(
+				output.includes('var(--tw-inset-shadow-color, rgba(0,0,0,var(--opacity,35%)))')
+			)
+			assert.ok(output.includes('var(--tw-shadow-color, rgba(18,52,86,0.5))'))
+			assert.ok(output.includes('rgba(43,127,255,var(--missing,var(--opacity,30%)))'))
+			assert.ok(output.includes('rgba(var(--brand-rgb),calc(var(--opacity) * 0.5))'))
+			assert.ok(output.includes('rgba(0,0,0,var(--missing,var(--opacity)))'))
+			assert.ok(output.includes('rgba(0,0,0,calc(var(--opacity) * 0.5))'))
+			assert.match(
+				output,
+				/background-color:\s*currentcolor;\s*background-color:\s*color-mix\(in srgb, currentcolor 50%, transparent\)/
+			)
+			assert.ok(output.includes('color-mix(in srgb, var(--ink) 25%, transparent)'))
+			assert.ok(
+				output.includes(
+					'color-mix(in srgb, color-mix(in srgb, currentcolor 50%, transparent) var(--tw-shadow-alpha, 100%), transparent)'
+				)
+			)
+			assert.match(
+				output,
+				/--tw-shadow-color:[^;]*var\(--opacity\)[^;]*var\(--tw-shadow-alpha/
+			)
+		}
+	}
+})
+
+test('微信和支付宝的双值间距在运行时按书写方向和变量值展开', async (t) => {
+	const classes = 'px-(--pair) py-[var(--missing,4px_10px)] mx-[3px_7px] sm:my-(--pair)'
+	const page = '<template><view class="' + classes + '" /></template>'
+	const fixture = await createFixture(t, { page })
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const local = await plugins.classes.transform(page, fixture.page)
+		const applied = await plugins.apply.transform('.box { @apply ' + classes + '; }', id)
+		const post = plugins.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		for (const source of [local.code.split('<style>')[1].split('</style>')[0], applied.code]) {
+			const css = post.transform(source, id).code
+			assert.match(css, /padding-inline:\s*var\(--pair\)/)
+			assert.match(css, /padding-block:\s*var\(--missing,4px 10px\)/)
+			assert.match(css, /margin-inline:\s*3px 7px/)
+			assert.match(css, /@media[^@]*margin-block:\s*var\(--pair\)/)
+			if (platform === 'mp-alipay') {
+				assert.match(css, /margin-left:\s*3px;\s*margin-right:\s*7px;\s*margin-inline:/)
+				assert.match(
+					css,
+					/padding-left:\s*var\(--pair\);\s*padding-right:\s*var\(--pair\);\s*padding-inline:/
+				)
+				assert.equal(css.match(/margin-left:/g).length, 1)
+				assert.equal(post.transform(css, id).code, css)
+			} else assert.doesNotMatch(css, /margin-left:|padding-left:/)
+		}
+	}
+})
+
+test('小程序透明度修饰符保留直接配置的主题通道和 @apply 的颜色回退', async (t) => {
+	const classes = 'bg-accent/[var(--opacity,30%)] shadow-accent/50 text-accent/25'
+	const page = '<template><view class="' + classes + '" /></template>'
+	const fixture = await createFixture(t, {
+		page,
+		theme: '@theme { --color-accent: #123456; } .skin { --color-accent: #ffffff; }'
+	})
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, { colorVariables: ['--color-accent'] }, platform)
+		const local = await plugins.classes.transform(page, fixture.page)
+		const app = await compileApp(plugins.app, fixture.app)
+		assert.match(app.css, /\.skin\s*\{[^}]*--color-accent-rgb: 255,255,255/)
+		const applied = await plugins.apply.transform(
+			'.box { @apply ' + classes + '; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		for (const { code } of [local, applied]) {
+			const channels =
+				code === applied.code
+					? 'var(--color-accent-rgb, 18,52,86)'
+					: 'var(--color-accent-rgb)'
+			assert.ok(code.includes('background-color: rgba(' + channels + ',var(--opacity,30%))'))
+			assert.ok(
+				code.includes(
+					'--tw-shadow-color: rgba(' +
+						channels +
+						',calc(0.5 * var(--tw-shadow-alpha, 100%)))'
+				)
+			)
+			assert.ok(code.includes('color: rgba(' + channels + ',0.25)'))
+		}
+	}
+})
+
+test('小程序保持阴影、外环和多种背景滤镜之间的组合，模板和 @apply 一致', async (t) => {
+	const classes =
+		'shadow-lg shadow-red-500 ring-2 ring-offset-1 backdrop-blur-sm backdrop-brightness-125'
+	const page = '<template><view class="' + classes + '" /></template>'
+	const fixture = await createFixture(t, { page })
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const post = plugins.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		const local = await plugins.classes.transform(page, fixture.page)
+		const applied = await plugins.apply.transform('.box { @apply ' + classes + '; }', id)
+		for (const [source, count] of [
+			[local.code.match(/<style>([\s\S]*?)<\/style>/)[1], 2],
+			[applied.code, 1]
+		]) {
+			const css = post.transform(source, id).code
+			assert.match(css, /var\(--tw-shadow-color, rgba\(0,0,0,0\.1\)\)/)
+			assert.match(css, /var\(--tw-ring-offset-width, 0px\)/)
+			assert.match(css, /var\(--tw-ring-offset-color, #fff\)/)
+			const shadows = []
+			postcss.parse(css).walkDecls('box-shadow', (decl) => shadows.push(decl.value))
+			assert.equal(shadows.length, count)
+			for (const value of shadows) {
+				assert.deepEqual(postcss.list.comma(value), [
+					'var(--tw-inset-shadow, 0 0 #0000)',
+					'var(--tw-inset-ring-shadow, 0 0 #0000)',
+					'var(--tw-ring-offset-shadow, 0 0 #0000)',
+					'var(--tw-ring-shadow, 0 0 #0000)',
+					'var(--tw-shadow, 0 0 #0000)'
+				])
+			}
+			assert.match(
+				css,
+				/backdrop-filter:\s*var\(--tw-backdrop-blur, \) var\(--tw-backdrop-brightness, \)/
+			)
+		}
+	}
+})
+
 test('App Vapor 5.41 的局部和全局断点保留比例宽度、自定义断点和组合条件', async (t) => {
 	const previous = process.env
 	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
@@ -1163,6 +1868,84 @@ test('App Vapor 5.41 的局部和全局断点保留比例宽度、自定义断�
 		)
 		assert.doesNotMatch(css, /prefers-reduced-motion|motion-reduce-hidden/)
 	}
+})
+
+test('Web 和小程序单独 @apply 断点或暗色变体不丢失媒体条件和声明', async (t) => {
+	const fixture = await createFixture(t, { theme: '@theme inline { --spacing: 1px; }' })
+	for (const platform of ['web', 'mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const { code } = await plugins.apply.transform(
+			'.wide { @apply sm:p-8; } .night { @apply dark:p-7; } .mixed { @apply p-2 sm:p-9; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		assert.doesNotMatch(code, /@apply|--tw-apply-anchor/)
+		const values = []
+		postcss.parse(code).walkDecls('padding', (decl) => {
+			const nested = platform === 'web' && decl.parent.name === 'media'
+			const rule = nested ? decl.parent.parent : decl.parent
+			const media = nested ? decl.parent : rule.parent
+			values.push([rule.selector, media.params, decl.value])
+		})
+		const padding = (n) => (platform === 'web' ? 'calc(1px * ' + n + ')' : n + 'px')
+		assert.deepEqual(
+			values,
+			[
+				['.wide', '(width >= 40rem)', padding(8)],
+				['.night', '(prefers-color-scheme: dark)', padding(7)],
+				['.mixed', undefined, padding(2)],
+				['.mixed', '(width >= 40rem)', padding(9)]
+			],
+			platform
+		)
+	}
+})
+
+test('小程序开发构建不依赖压缩器展开 container 和 @apply 内的媒体查询', async (t) => {
+	const page = '<template><view class="container" /></template>'
+	const fixture = await createFixture(t, { page })
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const local = getPlugins(fixture.entry, {}, platform)
+		const global = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app, fixture.directory)
+		const applied = await local.apply.transform(
+			'.box { width: 10px; @apply sm:dark:w-1/2; width: 15px; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		for (const css of [transformed.code.match(/<style>([\s\S]*?)<\/style>/)[1], app.css]) {
+			assert.match(
+				css,
+				/@media \(width >= 40rem\)\s*\{\s*\.container\s*\{\s*max-width: 40rem/
+			)
+			postcss.parse(css).walkAtRules('media', (media) => {
+				assert.notEqual(media.parent.type, 'rule')
+			})
+		}
+		const root = postcss.parse(applied.code)
+		assert.equal(root.first.first.value, '10px')
+		assert.equal(root.last.first.value, '15px')
+		const outer = root.nodes[1]
+		assert.equal(outer.params, '(width >= 40rem)')
+		assert.equal(outer.first.params, '(prefers-color-scheme: dark)')
+		assert.equal(outer.first.first.selector, '.box')
+		assert.equal(outer.first.first.first.value, '50%')
+	}
+})
+
+test('旧版 App 将 @apply 暗色查询移到选择器外，继续过滤宽度断点', async (t) => {
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.39', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const fixture = await createFixture(t, { theme: '@theme inline { --spacing: 1px; }' })
+	const { apply } = getPlugins(fixture.entry, {}, 'app-android')
+	const { code } = await apply.transform(
+		'.night { @apply dark:p-7; } .wide { @apply sm:p-8; }',
+		fixture.page + '?vue&type=style&index=0&lang.css'
+	)
+	assert.match(code, /@media \(prefers-color-scheme: dark\)\s*\{\s*\.night\s*\{\s*padding:\s*7px/)
+	assert.doesNotMatch(code, /width >=|8px|--tw-apply-anchor/)
 })
 
 test('局部规则沿用 Tailwind 覆盖顺序，媒体条件完整保留', async (t) => {
@@ -1257,6 +2040,102 @@ test('自定义 dark 选择器完整局部化，不把条件选择器 dark 当�
 	assert.match(page.code, /\.dark-p-8:where\(\.dark, \.dark \*\)\s*\{[^}]*padding:/)
 	assert.doesNotMatch(page.code, /\.dark\s*\{/)
 	assert.doesNotMatch(app.css, /\.dark-p-8/)
+})
+
+test('小程序将自定义 dark 变体展开为当前节点和祖先两种条件，局部、全局和 @apply 一致', async (t) => {
+	const page = '<template><view class="dark dark:p-8 sm:dark:p-6" /></template>'
+	const fixture = await createFixture(t, {
+		page,
+		theme: `@custom-variant dark (&:where(.dark, .dark *));
+		@theme inline { --spacing: 1px; --color-brand: var(--brand); }
+		:root { --brand: #2563eb; }`
+	})
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const local = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, platform)
+		const global = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const post = local.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		const transformed = await local.classes.transform(page, fixture.page)
+		const app = await compileApp(global.app, fixture.app, fixture.directory)
+		const applied = await local.apply.transform(
+			'.one { @apply dark:p-8; } .two, .three { @apply p-1 sm:dark:p-6 dark:sm:bg-brand/50; }',
+			id
+		)
+		assert.doesNotMatch((await compileApp(local.app, fixture.app)).css, /dark-p-[68]/)
+		for (const css of [
+			transformed.code.split('<style>')[1].split('</style>')[0],
+			app.css,
+			applied.code
+		]) {
+			assert.doesNotMatch(css, /:where|&|@supports|color-mix/)
+			const expected =
+				css === applied.code ? ['.one', '.two', '.three'] : ['.dark-p-8', '.sm-dark-p-6']
+			for (const output of [css, post.transform(css, id).code]) {
+				const rules = new Map()
+				postcss.parse(output).walkRules((rule) => {
+					for (const selector of rule.selectors) rules.set(selector, rule)
+				})
+				for (const [index, name] of expected.entries()) {
+					for (const selector of [name + '.dark', '.dark ' + name]) {
+						const rule = rules.get(selector)
+						assert.ok(rule, selector)
+						if (index === 0) assert.match(rule.toString(), /padding:\s*8px/)
+						else assert.equal(rule.parent.params, '(width >= 40rem)')
+					}
+				}
+			}
+		}
+		assert.match(applied.code, /padding:\s*1px/)
+		assert.match(applied.code, /padding:\s*6px/)
+		assert.match(applied.code, /rgba\(var\(--brand-rgb\),0\.5\)/)
+	}
+})
+
+test('原生严格模式下 @apply 过滤未支持的嵌套变体，保留相邻基础声明', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: '@custom-variant dark (&:where(.dark, .dark *)); @theme inline { --spacing: 1px; }'
+	})
+	for (const platform of ['mp-weixin', 'mp-alipay', 'app-android']) {
+		const plugins = getPlugins(fixture.entry, { allowDarkVariantSelectors: false }, platform)
+		const { code } = await plugins.apply.transform(
+			'.box { @apply p-2 hover:p-5 dark:p-7 sm:focus:p-9; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		assert.match(code, /padding:\s*2px/)
+		assert.doesNotMatch(code, /&|@media|:where|[579]px/)
+	}
+})
+
+test('App 保留 sm:dark: 媒体查询中的半透明命名色，仅对过滤的暗色选择器告警', async (t) => {
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const warn = t.mock.method(console, 'warn', () => {})
+	const page = '<template><view class="sm:dark:bg-[red]/50" /></template>'
+	const fixture = await createFixture(t, { page })
+	const plugins = getPlugins(fixture.entry, {}, 'app-android')
+	const local = await plugins.classes.transform(page, fixture.page)
+	const applied = await plugins.apply.transform(
+		'.box { @apply sm:dark:bg-[red]/50; }',
+		fixture.page + '?vue&type=style&index=0&lang.css'
+	)
+	for (const { code } of [local, applied]) {
+		assert.match(code, /@media \(width >= 640px\)\s*\{\s*@media \(prefers-color-scheme: dark\)/)
+		assert.match(code, /background-color:\s*rgba\(255,0,0,0\.5\)/)
+	}
+	assert.equal(warn.mock.callCount(), 0)
+
+	const custom = await createFixture(t, {
+		page,
+		theme: '@custom-variant dark (&:where(.dark, .dark *));'
+	})
+	const app = getPlugins(custom.entry, { componentLocalStyles: false }, 'app-android')
+	const { css } = await compileApp(app.app, custom.app, custom.directory)
+	assert.doesNotMatch(css, /sm-dark-bg-red-50|:where\(\.dark/)
+	assert.equal(warn.mock.callCount(), 1)
+	assert.match(warn.mock.calls[0].arguments[1], /dark: rules were removed/)
 })
 
 async function createFixture(t, options = {}) {
@@ -1628,6 +2507,42 @@ test('@apply 和模板共用当前平台的主题，跳过未启用的嵌套导�
 	}
 })
 
+test('分层导入的主题按平台过滤，模板和 @apply 都监听该文件', async (t) => {
+	const page = '<template><view class="w-lab bg-lab" /></template>'
+	const fixture = await createFixture(t, { page, theme: "@import './colors.css' layer(theme);" })
+	const colors = join(fixture.directory, 'colors.css')
+	const source = `/* #ifndef WEB */
+	@theme inline { --spacing-lab: 48px; --color-lab: #123456; }
+	/* #endif */
+	/* #ifdef WEB */
+	@theme inline { --spacing-lab: 3rem; --color-lab: #fedcba; }
+	/* #endif */`
+	for (const platform of ['app-android', 'mp-weixin', 'web']) {
+		await writeFile(colors, source)
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const watched = new Set()
+		const compile = async () => [
+			(await plugins.classes.transform(page, fixture.page)).code,
+			(
+				await plugins.apply.transform.call(
+					{ addWatchFile: (file) => watched.add(file) },
+					'.lab { @apply w-lab bg-lab; }',
+					fixture.page + '?vue&type=style&index=0&lang.css'
+				)
+			).code
+		]
+		for (const css of await compile()) {
+			assert.match(css, platform === 'web' ? /width:\s*3rem/ : /width:\s*48px/)
+			assert.match(css, platform === 'web' ? /#fedcba/ : /#123456/)
+		}
+		assert.ok(watched.has(colors))
+		await writeFile(colors, source.replace('48px', '60px'))
+		plugins.app.watchChange(colors)
+		for (const css of await compile())
+			assert.match(css, platform === 'web' ? /width:\s*3rem/ : /width:\s*60px/)
+	}
+})
+
 test('子目录页面 @apply 按条件编译入口所在目录解析 @config', async (t) => {
 	const fixture = await createFixture(t, {
 		theme: "/* #ifdef APP */\n@config './theme.cjs';\n/* #endif */"
@@ -1640,6 +2555,78 @@ test('子目录页面 @apply 按条件编译入口所在目录解析 @config', a
 	const id = join(fixture.directory, 'pages', 'nested.uvue') + '?vue&type=style&index=0&lang.css'
 	const applied = await plugins.apply.transform('.box { @apply bg-highlight; }', id)
 	assert.match(applied.code, /background-color:\s*#abcdef/)
+})
+
+test('App 从入口的百分比和双值变量生成各皮肤可用的原生值，保留原声明', async (t) => {
+	const page = `<template><view class="px-(--pair) bg-blue-500/(--alpha)" /></template>
+		<style>.a { @apply py-(--pad) text-brand/(--opacity); }</style>`
+	const fixture = await createFixture(t, {
+		page,
+		theme: `@theme inline { --color-brand: var(--brand); }
+			:root { --brand: #2563eb; --pair: 4px 10px; --pad: 6px 8px; --alpha: 30%; --opacity: 35%; --unused: 80%; }
+			.skin { --pair: 0 12px; --pad: 3px 1px; --alpha: 75%; --opacity: 60%; }`
+	})
+	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
+		const plugins = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, platform)
+		const { css } = await compileApp(plugins.app, fixture.app)
+		const local = await plugins.classes.transform(page, fixture.page)
+		const applied = await plugins.apply.transform(
+			'.a { @apply py-(--pad) text-brand/(--opacity); }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		assert.match(css, /--pair:\s*4px 10px/)
+		assert.match(css, /--alpha:\s*30%/)
+		assert.match(css, /--tw-alpha-alpha:\s*0\.3;/)
+		assert.match(css, /\.skin\s*\{[^}]*--tw-alpha-opacity:\s*0\.6;/)
+		assert.match(css, /--tw-start-pair:\s*4px;/)
+		assert.match(css, /\.skin\s*\{[^}]*--tw-end-pair:\s*12px;/)
+		assert.doesNotMatch(css, /--tw-alpha-unused/)
+		assert.match(local.code, /padding-left:\s*var\(--tw-start-pair\)/)
+		assert.match(local.code, /padding-right:\s*var\(--tw-end-pair\)/)
+		assert.match(local.code, /rgba\(43,127,255,var\(--tw-alpha-alpha\)\)/)
+		assert.match(applied.code, /padding-top:\s*var\(--tw-start-pad\)/)
+		assert.match(applied.code, /padding-bottom:\s*var\(--tw-end-pad\)/)
+		assert.match(applied.code, /rgba\(var\(--brand-rgb\),var\(--tw-alpha-opacity\)\)/)
+	}
+})
+
+test('App 模板与 @apply 的颜色别名使用各皮肤的实际通道，支持仅 @apply 和媒体变体', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: `@theme { --color-linked: var(--brand); --color-solo: var(--brand); }
+			:root { --brand: #2563eb; --other: #00aa33; }
+			.orange { --color-linked: #ffaa00; --color-solo: #ffaa00; }
+			.green { --color-linked: var(--other); }
+			.red { --brand: #ff0000; }`,
+		page: '<template><view class="bg-linked/50 dark:text-linked/25" /></template>'
+	})
+	for (const platform of ['app-android', 'app-ios', 'app-harmony']) {
+		const plugins = getPlugins(
+			fixture.entry,
+			{ colorVariables: ['--brand', '--other'] },
+			platform
+		)
+		const applied = await plugins.apply.transform(
+			'.box { @apply bg-linked/50 dark:text-linked/25; } .solo { @apply bg-solo/50; }',
+			fixture.page + '?vue&type=style&index=0&lang.css'
+		)
+		const local = await plugins.classes.transform(
+			await readFile(fixture.page, 'utf8'),
+			fixture.page
+		)
+		const app = await compileApp(plugins.app, fixture.app)
+		for (const { code } of [local, applied]) {
+			assert.match(code, /rgba\(var\(--color-linked-rgb\),0\.5\)/)
+			assert.match(code, /@media[^}]+rgba\(var\(--color-linked-rgb\),0\.25\)/)
+			assert.doesNotMatch(code, /var\(--brand-rgb\)/)
+		}
+		assert.match(applied.code, /rgba\(var\(--color-solo-rgb\),0\.5\)/)
+		assert.match(app.css, /--color-linked-rgb:\s*37,99,235/)
+		assert.match(app.css, /--color-solo-rgb:\s*37,99,235/)
+		assert.match(app.css, /\.orange\s*\{[^}]*--color-solo-rgb:\s*255,170,0/)
+		assert.match(app.css, /\.green\s*\{[^}]*--color-linked-rgb:\s*0,170,51/)
+		assert.match(app.css, /\.red\s*\{[^}]*--color-linked-rgb:\s*255,0,0/)
+		assert.doesNotMatch(app.css, /--color-(?:linked|solo)(?:-rgb)?:\s*var\(/)
+	}
 })
 
 test('App 的 @apply 颜色别名在没有模板同名类时也能引用已选变量通道', async (t) => {
@@ -1656,6 +2643,46 @@ test('App 的 @apply 颜色别名在没有模板同名类时也能引用已选�
 	)
 	assert.match(applied.code, /rgba\(var\(--brand-rgb\),0\.5\)/)
 	assert.doesNotMatch(applied.code, /color-mix|var\(--color-brand,\s*var\(/)
+})
+
+test('App 和小程序在断点和暗色变体中保留模板与 @apply 的颜色透明度', async (t) => {
+	const previous = process.env
+	process.env = { ...previous, UNI_COMPILER_VERSION: '5.41', UNI_APP_X_DOM2: 'true' }
+	t.after(() => {
+		process.env = previous
+	})
+	const classes = 'bg-brand/50 sm:bg-brand/75 dark:bg-brand/25'
+	const page = '<template><view class="' + classes + '" /></template>'
+	for (const theme of ['@theme', '@theme inline']) {
+		const fixture = await createFixture(t, {
+			page,
+			theme: ':root { --brand: #2563eb; } ' + theme + ' { --color-brand: var(--brand); }'
+		})
+		for (const platform of ['app-android', 'mp-weixin', 'mp-alipay']) {
+			const plugins = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, platform)
+			const local = await plugins.classes.transform(page, fixture.page)
+			const applied = await plugins.apply.transform(
+				'.box { @apply ' + classes + '; }',
+				fixture.page + '?vue&type=style&index=0&lang.css'
+			)
+			for (const css of [local.code, applied.code]) {
+				let channels = 'var(--brand-rgb)'
+				if (theme === '@theme') {
+					if (css === local.code) channels = 'var(--color-brand-rgb)'
+					else if (platform.startsWith('mp-'))
+						channels = 'var(--color-brand-rgb, var(--brand-rgb))'
+				}
+				const [base, width, dark] = css.split('@media')
+				assert.ok(base.includes(`rgba(${channels},0.5)`))
+				assert.ok(width.includes('width >=') && width.includes(`rgba(${channels},0.75)`))
+				assert.ok(
+					dark.includes('prefers-color-scheme: dark') &&
+						dark.includes(`rgba(${channels},0.25)`)
+				)
+				assert.doesNotMatch(css, /color-mix|@supports|var\(--color-brand,\s*var\(/)
+			}
+		}
+	}
 })
 
 test('App 局部 @apply 透明度使用全局注入的主题 RGB 通道', async (t) => {
@@ -2070,4 +3097,111 @@ test('style query 收到完整 SFC 时不把模板和脚本当作 CSS', async (t
 	)
 
 	assert.equal(result, null)
+})
+
+test('未启用分支的动画仍可在入口 @apply 使用，只保留所需关键帧', async (t) => {
+	const fixture = await createFixture(t, {
+		page: `<template>
+			<!-- #ifdef WEB -->
+			<view class="animate-spin animate-bounce" />
+			<!-- #endif -->
+			<view class="spinner" />
+		</template>`,
+		theme: '.spinner { @apply animate-spin; }'
+	})
+	for (const platform of ['mp-weixin', 'mp-alipay', 'app-android']) {
+		const plugins = getPlugins(fixture.entry, { componentLocalStyles: false }, platform)
+		const { css } = await compileApp(plugins.app, fixture.app)
+		assert.match(css, /\.spinner\s*\{[^}]*animation:[^}]*spin/)
+		assert.match(css, /@keyframes spin\b/)
+		assert.doesNotMatch(css, /\.animate-spin\b|bounce/)
+	}
+})
+
+test('Web 和小程序保留入口单独 @apply 的自定义 dark 分组与断点', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: `@custom-variant dark (&:where(.dark, .dark *));
+			.panel { @apply dark:p-8; }
+			.one, .two { @apply sm:dark:m-4; }
+			.card { @apply p-4 dark:bg-current/50; }`
+	})
+	for (const platform of ['web', 'mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, {}, platform)
+		const { css, id } = await compileApp(plugins.app, fixture.app)
+		const post = plugins.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		for (const output of [css, post.transform(css, id).code]) {
+			if (platform === 'web') {
+				assert.match(
+					output,
+					/@media \(width >= 40rem\)\s*\{\s*\.one:where\(\.dark, \.dark \*\),\.two:where\(\.dark, \.dark \*\)\s*\{[^}]*margin:/
+				)
+				continue
+			}
+			assert.doesNotMatch(output, /:where\(|:is\(|@supports/)
+			assert.match(output, /\.panel\.dark,\.dark \.panel\s*\{[^}]*padding:/)
+			assert.match(
+				output,
+				/\.card\.dark,\.dark \.card\s*\{[^}]*color-mix\(in srgb, currentcolor 50%, transparent\)/
+			)
+			assert.match(
+				output,
+				/@media \(width >= 40rem\)\s*\{\s*\.one\.dark,\.dark \.one,\.two\.dark,\.dark \.two\s*\{[^}]*margin:/
+			)
+		}
+	}
+})
+
+test('小程序 @apply 遇到皮肤直接覆盖颜色别名时保留外层变量和透明度', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: `@theme { --color-linked: var(--brand); --color-solo: var(--brand); }
+			:root { --brand: #2563eb; }
+			.skin { --color-linked: #ffaa00; --color-solo: #ef4567; }`,
+		page: '<template><view class="bg-linked/50" /></template>'
+	})
+	const id = fixture.page + '?vue&type=style&index=0&lang.css'
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const plugins = getPlugins(fixture.entry, { colorVariables: ['--brand'] }, platform)
+		const applied = await plugins.apply.transform(
+			'.a { @apply bg-linked/50 text-linked/(--alpha) shadow-linked/50; } .b { @apply bg-solo/50; }',
+			id
+		)
+		const post = plugins.all.find((plugin) => plugin.name === 'uniappx-tailwind-vapor-compat')
+		for (const css of [applied.code, post.transform(applied.code, id).code]) {
+			assert.ok(
+				css.includes(
+					'color-mix(in srgb, var(--color-linked, var(--brand)) 50%, transparent)'
+				)
+			)
+			assert.ok(
+				css.includes(
+					'color-mix(in srgb, var(--color-linked, var(--brand)) var(--alpha), transparent)'
+				)
+			)
+			assert.ok(css.includes('var(--tw-shadow-alpha, 100%)'))
+			assert.ok(
+				css.includes('color-mix(in srgb, var(--color-solo, var(--brand)) 50%, transparent)')
+			)
+			assert.doesNotMatch(css, /--brand-rgb/)
+		}
+	}
+})
+
+test('小程序只通过 @apply 使用自定义组合工具类时也重置非继承变量', async (t) => {
+	const fixture = await createFixture(t, {
+		theme: `@utility horizontal { @apply translate-x-2; }
+			@utility vertical { @apply translate-y-4; }
+			@utility framed-* { @apply border; border-radius: --value(integer)px; }`,
+		page: `<template><view class="box"><view class="tag" /></view></template>
+			<style>.box { @apply horizontal; } .tag { @apply vertical; @apply dark:framed-2!; }</style>`
+	})
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		for (const componentLocalStyles of [true, false]) {
+			const plugins = getPlugins(fixture.entry, { componentLocalStyles }, platform)
+			const { css } = await compileApp(plugins.app, fixture.app)
+			assert.match(css, /\[class\]\s*\{[^}]*--tw-translate-x:\s*initial/)
+			assert.match(css, /--tw-translate-y:\s*initial/)
+			assert.match(css, /--tw-border-style:\s*initial/)
+			assert.doesNotMatch(css, /\.(?:horizontal|vertical|translate-[xy]-|dark-framed-)/)
+		}
+	}
 })

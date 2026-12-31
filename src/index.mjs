@@ -4,7 +4,12 @@ import tailwindPostcss from '@tailwindcss/postcss'
 import postcss from 'postcss'
 import scssParser from 'postcss-scss'
 import picomatch from 'picomatch'
-import { sanitize } from './sanitize.mjs'
+import {
+	isDarkVariantSelector,
+	matchesColorVariable,
+	prepareAppVariables,
+	sanitize
+} from './sanitize.mjs'
 import { foldCalculations } from './calc.mjs'
 import { installUtsRenameRetry } from './uts-rename-retry.mjs'
 import { profilePlugins } from './profile.mjs'
@@ -57,6 +62,8 @@ export function uniAppXTailwind(options = {}) {
 	const config = {
 		conditionContext,
 		nativeMedia: isAppVapor541(conditionContext),
+		liftMedia: conditionContext.APP || conditionContext.MP,
+		resetVariables: conditionContext.MP_WEIXIN || conditionContext.MP_ALIPAY,
 		customAttributes: options.customAttributes ?? {},
 		componentLocalStyles: options.componentLocalStyles ?? true,
 		utsRenameRetry: options.utsRenameRetry ?? false,
@@ -498,13 +505,12 @@ export function uniAppXTailwind(options = {}) {
 						} else reference = `@reference ${JSON.stringify(config.entry)};\n`
 					}
 					// 只有断点变体时 Tailwind 会把探针移到 @media 内，临时声明将其留在顶层。
-					const anchor = config.nativeMedia ? '--tw-apply-anchor: 0;' : ''
 					const result = await compile(
 						reference +
 							[
 								...staticApplies.map(
 									(apply, index) =>
-										`.__tailwind_apply_${index} { ${anchor} @apply ${apply}; }`
+										`.__tailwind_apply_${index} { --tw-apply-anchor: 0; @apply ${apply}; }`
 								),
 								...arbitraryCandidates.map(
 									(candidate, index) =>
@@ -528,7 +534,7 @@ export function uniAppXTailwind(options = {}) {
 						])
 					)
 					await normalizeTailwindAnimations(result.root, config)
-					tailwindCalculations(result.root, config)
+					normalizeTailwindUtilities(result.root, config)
 					for (const [index, apply] of staticApplies.entries()) {
 						const preserveDeclarations = new Map()
 						for (const candidate of arbitraryByApply.get(apply))
@@ -538,10 +544,10 @@ export function uniAppXTailwind(options = {}) {
 									(preserveDeclarations.get(key) ?? 0) + count
 								)
 						const rule = rules.get(`.__tailwind_apply_${index}`)
-						if (anchor) rule.first.remove()
+						rule.first.remove()
 						const sanitized = sanitize(
-							postcss.root({ nodes: rule ? [rule.clone()] : [] }),
-							{ ...config, preserveDeclarations },
+							postcss.root({ nodes: [rule.clone()] }),
+							{ ...config, apply: true, preserveDeclarations },
 							id
 						)
 						declarationsByApply.set(
@@ -555,13 +561,17 @@ export function uniAppXTailwind(options = {}) {
 					collectKeyframes(sanitize(result.root, config, id))
 				}
 				let output = css
-				let hasApplyMedia = false
+				let hasNestedVariants = false
 				for (const node of applies.reverse()) {
 					const apply = node.params
 					if (apply.includes('#{') || apply.includes('$')) continue
 
 					let declarations = declarationsByApply.get(apply)
-					if (config.nativeMedia && declarations.includes('@media')) hasApplyMedia = true
+					if (
+						config.liftMedia &&
+						(declarations.includes('@media') || declarations.includes('&:where('))
+					)
+						hasNestedVariants = true
 					// Sass 保护仅作用于 @apply 生成片段，手写声明不参与。
 					if (isWebPlatform && /lang[.=]s[ac]ss(?:&|$)/.test(id)) {
 						declarations = declarations.replace(
@@ -575,9 +585,9 @@ export function uniAppXTailwind(options = {}) {
 						output.slice(node.source.end.offset)
 				}
 				output = output.replace(/^@reference\s+[^;]+;\s*/m, '')
-				if (hasApplyMedia) {
+				if (hasNestedVariants) {
 					const root = scssParser.parse(output, { from: id })
-					liftNativeMedia(root)
+					liftNativeVariants(root, config)
 					output = root.toString(scssParser.stringify)
 				}
 				if (keyframes.size > 0) output += '\n' + [...keyframes.values()].join('\n')
@@ -685,7 +695,7 @@ export function uniAppXTailwind(options = {}) {
 function collectArbitraryApplyDeclarations(rule, config, id) {
 	const declarations = new Map()
 	const root = sanitize(
-		tailwindCalculations(postcss.root({ nodes: rule ? [rule.clone()] : [] }), config),
+		normalizeTailwindUtilities(postcss.root({ nodes: rule ? [rule.clone()] : [] }), config),
 		{ ...config, preserveAllValues: true },
 		id
 	)
@@ -825,24 +835,48 @@ async function normalizeTailwindAnimations(root, config) {
 	return root
 }
 
-function tailwindCalculations(root, config) {
-	if (!config.nativeCss) return root
+function normalizeTailwindUtilities(root, config, reset = null) {
 	const sources = new Map()
-	const generated = ({ source }) => {
+	const generated = ({ source }, directive) => {
 		if (source?.start?.offset == null || source.end?.offset == null) return false
 		const css = source.input.css
 		if (!sources.has(css)) {
 			const ranges = []
 			// Tailwind 4 保留生成声明的指令位置；缺失或未知来源一律不折叠。
 			scssParser.parse(css).walkAtRules(/^(?:tailwind|apply|utility)$/, (node) => {
-				ranges.push([node.source.start.offset, node.source.end.offset])
+				ranges.push([node.source.start.offset, node.source.end.offset, node.name])
 			})
 			sources.set(css, ranges)
 		}
 		return sources
 			.get(css)
-			.some(([start, end]) => source.start.offset >= start && source.end.offset <= end + 1)
+			.some(
+				([start, end, name]) =>
+					(!directive || directive === name) &&
+					source.start.offset >= start &&
+					source.end.offset <= end + 1
+			)
 	}
+	// 入口只写 @apply dark:* 时，Tailwind 已把条件拼到选择器上，分组还会套一层 :is()。
+	// 模板工具类保留原选择器，等登记归属时再展开，避免把 .dark 当成独立工具类。
+	if (config.allowDarkVariantSelectors)
+		root.walkRules(/:where\(/, (rule) => {
+			const group = rule.selector.match(/^:is\((.+)\)(:where\(.+\))$/)
+			if (!group && !config.conditionContext.MP) return
+			if (!generated(rule, 'apply')) return
+			const selectors = group
+				? postcss.list.comma(group[1]).map((s) => s + group[2])
+				: rule.selectors
+			if (!selectors.every((selector) => isDarkVariantSelector(selector))) return
+			rule.selector = config.conditionContext.MP
+				? selectors
+						.map((selector) =>
+							miniProgramDarkSelector(selector.slice(0, selector.indexOf(':where(')))
+						)
+						.join(',')
+				: selectors.join(',')
+		})
+	if (!config.nativeCss) return root
 	if (config.nativeMedia)
 		root.walkAtRules('media', (node) => {
 			// App 宽度查询只接受 px。仅换算 Tailwind 断点和 container 对应的最大宽度。
@@ -863,7 +897,91 @@ function tailwindCalculations(root, config) {
 					decl.value = px
 			})
 		})
+	// App 只解析一层 var()。组合属性的中间变量需要直接保存颜色，
+	// @reference 不输出主题声明，此时使用 Tailwind 随引用带出的默认值。
+	const app = config.conditionContext.APP
+	const variables = config.expandedEntry?.appVariables
+	const palette = new Map()
+	if (app)
+		root.walkDecls(/^--color-/, (node) => {
+			if (node.parent.selector !== ':root, :host') return
+			// 有皮肤覆盖时，入口已经在源变量所在作用域补全了别名，避免重复定义。
+			if (variables?.overrides.has(node.prop)) {
+				node.remove()
+				return
+			}
+			if (variables?.colors.has(node.prop)) node.value = variables.colors.get(node.prop)
+			palette.set(node.prop, node.value)
+		})
+	// 小程序会移除 @property 和通配初始化规则。按本次编译的初始值补回退，
+	// 让同一节点的其他工具类仍能覆盖变量，@apply 在拆分探针前也走这里。
+	const initialValues = new Map()
+	if (config.conditionContext.MP)
+		root.walkAtRules('property', (node) => {
+			if (!node.params.startsWith('--tw-') || !generated(node)) return
+			if (
+				reset &&
+				node.nodes.some((child) => child.prop === 'inherits' && child.value === 'false')
+			)
+				reset.append({ prop: node.params, value: 'initial' })
+			const initial = node.nodes.find((child) => child.prop === 'initial-value')
+			if (initial) initialValues.set(node.params, initial.value)
+		})
 	root.walkDecls((declaration) => {
+		if (app && generated(declaration)) {
+			if (variables?.colors.size && declaration.value.includes('var(--color-'))
+				declaration.value = declaration.value.replace(
+					/var\((--color-[\w-]+),\s*var\((--[\w-]+)\)\)/g,
+					(full, name, target) =>
+						variables.colors.has(name)
+							? 'var(' + (variables.overrides.has(name) ? name : target) + ')'
+							: full
+				)
+			const { prop, value, parent } = declaration
+			if (/^--tw-(?:(?:inset-)?ring-color|gradient-(?:from|via|to))$/.test(prop)) {
+				const ref = value.match(/^var\((--color-[\w-]+)(?:,\s*(.+))?\)$/)
+				const color = ref && (palette.get(ref[1]) ?? ref[2])
+				if (color && !color.includes('var(')) declaration.value = color
+			}
+			// App 缺少 @property 的非继承语义。先恢复本节点的默认值，保留同一条 @apply 的显式设置。
+			const reset = (prop, value) => {
+				if (!parent.nodes.some((node) => node.prop === prop))
+					declaration.cloneBefore({ prop, value, important: false })
+			}
+			if (value === 'var(--tw-border-style)') reset('--tw-border-style', 'solid')
+			if (prop === '--tw-ring-shadow') {
+				reset('--tw-ring-color', '#000')
+				reset('--tw-ring-offset-width', '0px')
+			}
+			if (prop === '--tw-inset-ring-shadow') reset('--tw-inset-ring-color', '#000')
+			if (value === 'linear-gradient(var(--tw-gradient-stops))') {
+				reset('--tw-gradient-from', '#0000')
+				reset('--tw-gradient-to', '#0000')
+				reset('--tw-gradient-from-position', '0%')
+				reset('--tw-gradient-via-position', '50%')
+				reset('--tw-gradient-to-position', '100%')
+			}
+			if (prop === '--tw-gradient-stops') {
+				declaration.remove()
+				return
+			}
+			if (
+				value === 'linear-gradient(var(--tw-gradient-stops))' ||
+				prop === '--tw-gradient-via-stops'
+			) {
+				const via = prop === '--tw-gradient-via-stops'
+				declaration.prop = 'background-image'
+				declaration.value =
+					'linear-gradient(var(--tw-gradient-position), ' +
+					'var(--tw-gradient-from, #0000) var(--tw-gradient-from-position, 0%), ' +
+					(via ? 'var(--tw-gradient-via) var(--tw-gradient-via-position, 50%), ' : '') +
+					'var(--tw-gradient-to, #0000) var(--tw-gradient-to-position, 100%))'
+			}
+		}
+		if (initialValues.size && declaration.value.includes('var(--tw-') && generated(declaration))
+			declaration.value = declaration.value.replace(/var\((--tw-[\w-]+)\)/g, (full, name) =>
+				initialValues.has(name) ? `var(${name}, ${initialValues.get(name)})` : full
+			)
 		if (/calc\(|3\.40282e38/i.test(declaration.value) && generated(declaration)) {
 			declaration.value = foldCalculations(declaration.value, declaration.prop)
 		}
@@ -871,19 +989,40 @@ function tailwindCalculations(root, config) {
 	return root
 }
 
-// App 支持 @media 内嵌选择器，不能把 @media 直接写在选择器内。
-function liftNativeMedia(root) {
-	const queries = []
-	root.walkAtRules('media', (node) => queries.push(node))
-	for (const media of queries) {
-		const rule = media.parent
+// WXSS 不接受 :where(.dark, .dark *)，使用类选择器让组件作用域同时覆盖条件和目标。
+function miniProgramDarkSelector(selector) {
+	return `${selector}.dark,.dark ${selector}`
+}
+
+// 按外到内的顺序处理，兼容 sm:dark: 和 dark:sm: 两种嵌套。
+function liftNativeVariants(root, config) {
+	const variants = []
+	root.walk((node) => {
+		if (
+			(node.type === 'atrule' && node.name === 'media') ||
+			(node.type === 'rule' && isDarkVariantSelector(node.selector, true))
+		)
+			variants.push(node)
+	})
+	for (const variant of variants) {
+		const rule = variant.parent
 		if (rule.type !== 'rule') continue
 		// 在原位置拆分，保留 @apply 前后声明的级联顺序。
-		if (rule.first !== media)
-			rule.cloneBefore({ nodes: [] }).append(rule.nodes.slice(0, rule.index(media)))
-		const inner = rule.clone({ nodes: [] }).append(media.nodes)
-		media.append(inner)
-		rule.before(media)
+		if (rule.first !== variant)
+			rule.cloneBefore({ nodes: [] }).append(rule.nodes.slice(0, rule.index(variant)))
+		if (variant.type === 'rule') {
+			variant.selector = rule.selectors
+				.map((selector) =>
+					config.conditionContext.MP
+						? miniProgramDarkSelector(selector)
+						: selector + variant.selector.slice(1)
+				)
+				.join(',')
+		} else {
+			const inner = rule.clone({ nodes: [] }).append(variant.nodes)
+			variant.append(inner)
+		}
+		rule.before(variant)
 		if (!rule.nodes.length) rule.remove()
 	}
 }
@@ -1143,8 +1282,10 @@ function debugLog(config, message) {
 }
 
 function warnIfNativeDarkVariantRemoved(css, config, id) {
-	if (config.allowDarkVariantSelectors || config.warnedDarkVariantFiles.has(id)) return
-	if (!/(?:\\.dark\\:|:where\(\.dark\b)/.test(css)) return
+	if (!config.strict || config.allowDarkVariantSelectors || config.warnedDarkVariantFiles.has(id))
+		return
+	// 默认 dark: 使用媒体查询，sm:dark: 等组合类名也不代表存在 .dark 条件选择器。
+	if (!/:where\(\s*\.dark\b/.test(css)) return
 	config.warnedDarkVariantFiles.add(id)
 	console.warn(
 		'[uniappx-tailwind]',
@@ -1196,6 +1337,16 @@ function walkTailwindUtilityRules(root, visit) {
 const leadingClass =
 	/^\.((?:\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[\t\n\f\r ])?|[^\n\f\r0-9a-fA-F])|[a-zA-Z0-9_\u0080-\uffff-])+)/
 
+// Tailwind 4.3.5 会生成非继承变量的工具类族。变量名和初始值仍从本次 @property 读取。
+const variableUtility = new RegExp(
+	'(?:^|:)!?-?(?:' +
+		'translate|rotate|skew|scale|transform|border|divide|outline|space|ring|inset-ring|' +
+		'shadow|inset-shadow|text-shadow|from|via|to|mask|backdrop|blur|brightness|contrast|' +
+		'drop-shadow|grayscale|hue-rotate|invert|saturate|sepia|contain|duration|ease|font|' +
+		'tracking|leading|snap|touch|scrollbar|diagonal|lining|oldstyle|ordinal|proportional|' +
+		'slashed|stacked|tabular)(?:-|!?$)'
+)
+
 async function compileEntryFresh(config, checkedSources) {
 	const startedAt = Date.now()
 	const revision = config.sourceRevision
@@ -1229,7 +1380,7 @@ async function compileEntryFresh(config, checkedSources) {
 	// 当前扫描范围立即参与监听，归属和输出在全部异步工作完成后再发布。
 	config.dependencies = dependencies
 	config.directoryDependencies = directoryDependencies
-	// 先保存签名并读取候选；仅实体转义额外产生候选时补编译，普通入口仍只编译一次。
+	// 先保存签名并读取候选，遗漏候选与未启用动画的排除合并为一次补编译。
 	const sourceSignatures = await getDependencySignatures({
 		...config,
 		dependencies,
@@ -1242,22 +1393,74 @@ async function compileEntryFresh(config, checkedSources) {
 		customAttributes: config.customAttributes
 	})
 	if (config.sourceRevision !== revision) return compileEntry(config)
-	const encodedCandidates = new Set(
-		[...preparedCache.records.values()].flatMap((record) => [...record.encodedCandidates])
-	)
-	if (encodedCandidates.size > 0)
+	// 扫描器会漏掉紧贴分号的 @apply 末项。只补可能生成 @property 的工具类，
+	// 避免普通间距、颜色等使入口重复编译。独占类在登记类名前裁掉。
+	const applyCandidates = new Set()
+	if (config.resetVariables) {
+		// 自定义 @utility 也可能通过 @apply 组合这些工具类，包含以 -* 结尾的函数式写法。
+		const customUtilities = []
+		source.walkAtRules('utility', (node) => {
+			node.walkAtRules('apply', () => {
+				const pattern = node.params.replaceAll('.', '\\.').replace(/\*$/, '.+')
+				customUtilities.push(new RegExp(`(?:^|:)!?${pattern}!?$`))
+				return false
+			})
+		})
+		for (const record of preparedCache.records.values())
+			for (const name of record.nonClassCandidates)
+				if (
+					!name.includes('#{') &&
+					!name.includes('$') &&
+					(variableUtility.test(name) ||
+						customUtilities.some((pattern) => pattern.test(name)))
+				)
+					applyCandidates.add(name)
+	}
+	const missingCandidates = new Set(applyCandidates)
+	const effectGroups = new Set()
+	const vars = expanded.appVariables
+	for (const record of preparedCache.records.values()) {
+		for (const name of record.encodedCandidates) missingCandidates.add(name)
+		for (const group of record.effectGroups) effectGroups.add(group)
+		// 颜色自带 alpha 时，需要在入口的每个皮肤中生成乘积。仅 @apply 使用的
+		// 候选也交给 Tailwind 解析，未在模板中使用的选择器会由后面的归属检查裁掉。
+		if (vars?.percentages.size)
+			for (const name of record.nonClassCandidates)
+				if (name.includes('/(--') || /(?:^|:)(?:inset-)?shadow-/.test(name))
+					missingCandidates.add(name)
+	}
+	const inactive = collectInactiveCandidates(preparedCache.records, source, applyCandidates)
+	const inactiveAnimations = new Set()
+	if (missingCandidates.size || (inactive.size && initialResult.css.includes('@keyframes')))
 		walkTailwindUtilityRules(initialResult.root, (rule) => {
 			for (const selector of postcss.list.comma(rule.selector)) {
-				// 只接受完整单类选择器；关系和伪类规则不足以证明同名候选已生成。
 				const match = selector.match(leadingClass)
-				if (match?.[0] === selector) encodedCandidates.delete(decodeCssClassName(match[1]))
+				if (!match) continue
+				const candidate = decodeCssClassName(match[1])
+				// 只接受完整单类选择器；关系和伪类规则不足以证明同名候选已生成。
+				if (match[0] === selector) missingCandidates.delete(candidate)
+				// 只删选择器会留下关键帧。由 Tailwind 判断是否仍有其他工具类引用同一动画。
+				if (inactive.has(candidate))
+					rule.walkDecls(/^animation(?:-name)?$/, () => {
+						inactiveAnimations.add(candidate)
+						return false
+					})
 			}
-			if (encodedCandidates.size === 0) return false
+			if (!missingCandidates.size && !inactive.size) return false
 		})
-	if (encodedCandidates.size > 0)
-		initialResult = await compileTailwindInput(config, source, encodedCandidates)
+	// @source not inline 也会禁用入口和本地导入里的 @apply。此时只裁掉未使用的选择器。
+	if (inactiveAnimations.size)
+		source.walkAtRules('apply', (node) => {
+			for (const name of postcss.list.space(node.params)) inactiveAnimations.delete(name)
+		})
+	if (missingCandidates.size || inactiveAnimations.size)
+		initialResult = await compileTailwindInput(
+			config,
+			source,
+			missingCandidates,
+			inactiveAnimations
+		)
 	if (config.sourceRevision !== revision) return compileEntry(config)
-	const inactive = collectInactiveCandidates(preparedCache.records, source)
 	if (inactive.size)
 		walkTailwindUtilityRules(initialResult.root, (rule) => {
 			const selectors = postcss.list.comma(rule.selector)
@@ -1270,13 +1473,57 @@ async function compileEntryFresh(config, checkedSources) {
 		})
 	const normalizedRoot = await normalizeTailwindAnimations(initialResult.root, config)
 	if (config.sourceRevision !== revision) return compileEntry(config)
+	vars?.scaled.clear()
+	const effectSelectors = new Set()
 	const {
 		classNames: generatedClassNames,
 		originalCandidates,
 		compiledRules,
 		root: globalRoot,
 		utilityRules
-	} = collectGeneratedClassNames(normalizedRoot, config)
+	} = collectGeneratedClassNames(normalizedRoot, config, effectGroups, effectSelectors)
+	// App 的 rgba 不接受百分比，物理间距也无法从一个变量分别取出两侧。
+	// 只为工具类或 @apply 实际引用的入口变量补充对应的数值。
+	if (vars?.percentages.size || vars?.pairs.size) {
+		const used = new Set()
+		normalizedRoot.walkDecls((node) => {
+			if (node.value.includes('var(--'))
+				for (const match of node.value.matchAll(/var\((--[\w-]+)\)/g)) used.add(match[1])
+		})
+		for (const record of preparedCache.records.values())
+			for (const candidate of record.nonClassCandidates)
+				for (const match of candidate.matchAll(/\((--[\w-]+)\)/g)) used.add(match[1])
+		globalRoot.walkDecls(/^--/, (node) => {
+			if (!used.has(node.prop)) return
+			const name = node.prop.slice(2)
+			if (vars.percentages.has(node.prop)) {
+				node.cloneAfter({
+					prop: '--tw-alpha-' + name,
+					value: String(Number.parseFloat(node.value) / 100)
+				})
+				for (const [prop, product] of vars.scaled) {
+					const { name, other, scale } = product
+					if (node.prop !== name && node.prop !== other) continue
+					let amount = Number.parseFloat(node.value) / 100
+					if (other) {
+						// 两个百分比一起换肤时只写一次。单独改一个时，另一个沿用根作用域的值。
+						const peer = node.prop === name ? other : name
+						const local = node.parent.nodes.find((decl) => decl.prop === peer)
+						if (local && node.prop !== name) continue
+						const factor = local ?? vars.defaults.get(peer)
+						if (!factor) continue
+						amount *= Number.parseFloat(factor.value) / 100
+					}
+					node.cloneAfter({ prop, value: String(Number((amount * scale).toFixed(6))) })
+				}
+			}
+			if (vars.pairs.has(node.prop)) {
+				const [start, end] = postcss.list.space(node.value)
+				node.cloneAfter({ prop: '--tw-end-' + name, value: end })
+				node.cloneAfter({ prop: '--tw-start-' + name, value: start })
+			}
+		})
+	}
 	const generatedCandidates = new Set(
 		[...generatedClassNames].map((name) => originalCandidates.get(name) ?? name)
 	)
@@ -1348,6 +1595,7 @@ async function compileEntryFresh(config, checkedSources) {
 	)
 	config.compiledEntryResult = {
 		css,
+		effectSelectors,
 		dependencies: [...dependencies],
 		keyframes: collectTailwindKeyframes(globalRoot)
 	}
@@ -1400,13 +1648,20 @@ async function prepareSourceRefresh(config, revision, checkedSources) {
 	}
 }
 
-async function compileTailwindInput(config, source, encodedCandidates = new Set()) {
+async function compileTailwindInput(config, source, missingCandidates, inactiveAnimations) {
 	const input = source.clone()
-	if (encodedCandidates.size > 0)
+	if (missingCandidates?.size)
 		input.append(
 			postcss.atRule({
 				name: 'source',
-				params: `inline(${JSON.stringify([...encodedCandidates].join(' '))})`
+				params: `inline(${JSON.stringify([...missingCandidates].join(' '))})`
+			})
+		)
+	if (inactiveAnimations?.size)
+		input.append(
+			postcss.atRule({
+				name: 'source',
+				params: `not inline(${JSON.stringify([...inactiveAnimations].join(' '))})`
 			})
 		)
 	// Tailwind 通过入口 CSS 内容缓存扫描结果；版本标记和排除列表变化后必须重建。
@@ -1446,12 +1701,16 @@ function collectTailwindDependencies(result, dependencies, directories) {
 	}
 }
 
-function collectGeneratedClassNames(root, config) {
+function collectGeneratedClassNames(root, config, effectGroups, effectSelectors) {
 	const originalCandidates = new Map()
+	// 通配符不能通过 WXSS 编译。仅在公共样式开头重置非继承变量，后面的工具类可以正常组合。
+	const reset = config.resetVariables ? postcss.rule({ selector: '[class]' }) : null
 	const sanitized = sanitize(
-		tailwindCalculations(root, config),
+		normalizeTailwindUtilities(root, config, reset),
 		{
 			...config,
+			effectGroups,
+			effectSelectors,
 			// 在唯一一次清洗中登记原始类名，同时保留冲突检查与局部归属映射。
 			registerCssClassName(candidate) {
 				config.registerClassName(candidate)
@@ -1460,14 +1719,20 @@ function collectGeneratedClassNames(root, config) {
 		},
 		config.entry
 	)
-	if (config.nativeMedia) liftNativeMedia(sanitized)
+	if (reset?.nodes.length) sanitized.prepend(reset)
+	if (config.liftMedia) liftNativeVariants(sanitized, config)
 	const classNames = new Set()
 	const compiledRules = new Map()
 	const utilityRules = new Map()
 	walkTailwindUtilityRules(sanitized, (rule) => {
-		for (const selector of postcss.list.comma(rule.selector)) {
-			const match = selector.match(/^\.([a-zA-Z0-9_-]+)/)
+		for (const original of rule.selectors) {
+			const match = original.match(/^\.([a-zA-Z0-9_-]+)/)
 			if (match == null) continue
+			// 两种深色条件归属同一个候选，不能把祖先 .dark 当成工具类。
+			const selector =
+				config.conditionContext.MP && isDarkVariantSelector(original)
+					? miniProgramDarkSelector(match[0])
+					: original
 			classNames.add(match[1])
 			if (!utilityRules.has(rule)) utilityRules.set(rule, new Map())
 			utilityRules.get(rule).set(selector, match[1])
@@ -1490,7 +1755,24 @@ async function getExpandedEntry(config) {
 	const state = { dependencies: new Set(), conditional: false }
 	const source = await expandLocalCssImports(config.entry, config, state)
 	const files = [...state.dependencies]
-	const expanded = { source, files, conditional: state.conditional }
+	// @reference 只带出默认别名。任一皮肤直接覆盖色值时，别名没有完整的 RGB 通道。
+	const colorsWithoutChannels = new Set()
+	if (config.conditionContext.MP && config.colorVariables.length)
+		source.walkDecls(/^--color-/, (node) => {
+			const target = node.value.match(/^var\((--[\w-]+)\)$/)?.[1]
+			if (!matchesColorVariable(target, config.colorVariables))
+				colorsWithoutChannels.add(node.prop)
+		})
+	const appVariables = config.conditionContext.APP
+		? prepareAppVariables(source, config.colorVariables)
+		: null
+	const expanded = {
+		source,
+		files,
+		conditional: state.conditional,
+		colorsWithoutChannels,
+		appVariables
+	}
 	if (config.sourceRevision === revision) config.expandedEntry = expanded
 	return expanded
 }
@@ -1516,11 +1798,17 @@ async function expandLocalCssImports(file, config, state) {
 	const imports = []
 	root.walkAtRules('import', (node) => imports.push(node))
 	for (const node of imports) {
-		const match = node.params.match(/^(['"])(\.\.?[\\/][^'"]+)\1\s*$/)
+		const match = node.params.match(
+			/^(['"])(\.\.?[\\/][^'"]+)\1(?:\s+(layer)(?:\(([^)]+)\))?)?\s*$/
+		)
 		if (match == null) continue
 		const importedFile = resolve(dirname(normalizedFile), match[2])
 		const imported = await expandLocalCssImports(importedFile, config, state)
-		node.replaceWith(imported.nodes)
+		if (match[3]) {
+			node.replaceWith(
+				postcss.atRule({ name: 'layer', params: match[4] ?? '' }).append(imported.nodes)
+			)
+		} else node.replaceWith(imported.nodes)
 	}
 	return root
 }

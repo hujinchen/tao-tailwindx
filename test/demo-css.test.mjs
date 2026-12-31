@@ -125,15 +125,22 @@ test('命名颜色、容器尺寸与字号使用两个代表值，常用语法�
 		])
 			assert.ok(names.has(name), `${platform}: ${name}`)
 		assert.equal(names.has('shadow-lg'), platform !== 'app-harmony', platform)
+		for (const name of ['tracking-wide', 'min-w-full', '[&]:text-blue-500'])
+			assert.equal(names.has(name), platform === 'web', `${platform}: ${name}`)
 		for (const name of [
 			'shadow-lg/50',
+			'md:text-red-500',
+			'dark:text-blue-400',
 			'inset-shadow-sm',
 			'ring-2 ring-blue-500',
-			'tracking-wide',
-			'min-w-full',
-			'md:text-red-500'
+			'bg-linear-to-r from-blue-500 to-teal-500',
+			'backdrop-blur-sm backdrop-brightness-125'
 		])
-			assert.equal(names.has(name), platform === 'web', `${platform}: ${name}`)
+			assert.equal(
+				names.has(name),
+				platform === 'web' || platform.startsWith('mp-'),
+				`${platform}: ${name}`
+			)
 	}
 })
 
@@ -199,42 +206,48 @@ test('动画变量示例在 App 展开静态主题，其他端保留引用，并
 	}
 })
 
+async function runDemoPage(file, state, demos, platform) {
+	const watches = new Map()
+	const path = fixture + file
+	const source = filterConditions(
+		await readFile(path, 'utf8'),
+		createConditionContext(platform),
+		path
+	)
+	const script = source.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]
+	return runInNewContext(
+		stripTypeScriptTypes(script.replace(/^import .*$/gm, '') + '\n;(' + state + ')'),
+		{
+			cssDemos: demos,
+			nextTick: queueMicrotask,
+			computed: (callback) => ({
+				get value() {
+					return callback()
+				}
+			}),
+			ref: (initial) => {
+				let value = initial
+				const state = {
+					get value() {
+						return value
+					},
+					set value(next) {
+						value = next
+						watches.get(state)?.()
+					}
+				}
+				return state
+			},
+			watch: (state, callback) => watches.set(state, callback),
+			onLoad() {},
+			uni: {}
+		}
+	)
+}
+
 test('示例可按工具类搜索，搜索后重置展示数量并能找到后面的写法', async () => {
 	const demos = await readCatalog('web')
-	const watches = new Map()
-	const context = {
-		cssDemos: demos,
-		computed: (callback) => ({
-			get value() {
-				return callback()
-			}
-		}),
-		ref: (initial) => {
-			let value = initial
-			const state = {
-				get value() {
-					return value
-				},
-				set value(next) {
-					value = next
-					watches.get(state)?.()
-				}
-			}
-			return state
-		},
-		watch: (state, callback) => watches.set(state, callback),
-		onLoad() {},
-		uni: {}
-	}
-	const run = async (file, state) => {
-		const source = await readFile(fixture + file, 'utf8')
-		const script = source.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]
-		return runInNewContext(
-			stripTypeScriptTypes(script.replace(/^import .*$/gm, '') + '\n;(' + state + ')'),
-			context
-		)
-	}
-	const home = await run('pages/index.uvue', '{query, groups}')
+	const home = await runDemoPage('pages/index.uvue', '{query, groups}', demos, 'web')
 	home.query.value = ' TEXT-RED-500 '
 	assert.deepEqual(
 		Array.from(home.groups.value.flatMap((group) => group.items.map((demo) => demo.property))),
@@ -245,9 +258,11 @@ test('示例可按工具类搜索，搜索后重置展示数量并能找到后�
 	home.query.value = 'grid-flow-col-dense'
 	assert.equal(home.groups.value[0].title, '网格布局')
 	assert.equal(home.groups.value[0].items[0].property, 'grid-auto-flow')
-	const detail = await run(
+	const detail = await runDemoPage(
 		'pages/css/property.uvue',
-		'{demo, caseQuery, visibleCount, filteredCases, visibleCases}'
+		'{demo, caseQuery, visibleCount, filteredCases, visibleCases}',
+		demos,
+		'web'
 	)
 	detail.demo.value = demos.find((demo) => demo.property === 'color')
 	assert.equal(detail.visibleCases.value.length, 12)
@@ -261,6 +276,29 @@ test('示例可按工具类搜索，搜索后重置展示数量并能找到后�
 	assert.equal(detail.filteredCases.value.length, 0)
 	detail.caseQuery.value = ''
 	assert.equal(detail.visibleCases.value.length, 12)
+})
+
+test('小程序重播先移除动画节点，下一轮渲染再挂载，播放结束后仍能重播', async () => {
+	const file = 'pages/css/property.uvue'
+	const source = await readFile(fixture + file, 'utf8')
+	for (const platform of ['mp-weixin', 'mp-alipay']) {
+		const preview = filterConditions(source, createConditionContext(platform), fixture + file)
+		assert.match(preview, /v-if="animationVisible"\s+class="animation-subject"/)
+		const { animationVisible, running, replay } = await runDemoPage(
+			file,
+			'{animationVisible, running, replay}',
+			await readCatalog(platform),
+			platform
+		)
+		assert.equal(running.value, false)
+		for (let i = 0; i < 2; i++) {
+			replay()
+			assert.equal(animationVisible.value, false)
+			await Promise.resolve()
+			assert.equal(animationVisible.value, true)
+			assert.equal(running.value, true)
+		}
+	}
 })
 
 test('六端均可通过官方说明入口导航，并且只加载对应属性的 DCloud 文档', async () => {
@@ -410,6 +448,8 @@ test('官方 CSS 目录中的 130 项属性均可导航，示例 class 在六端
 		)
 	).pages
 	assert.ok(routes.some((page) => page.path === 'pages/css/property'))
+	const file = fixture + 'pages/css/property.uvue'
+	const source = await readFile(file, 'utf8')
 	for (const platform of [
 		'web',
 		'app-android',
@@ -424,13 +464,45 @@ test('官方 CSS 目录中的 130 项属性均可导航，示例 class 在六端
 		assert.equal(new Set(demos.map((demo) => demo.property)).size, 130)
 		const grid = demos.filter((demo) => demo.category === '网格布局')
 		assert.equal(grid.length, 16)
-		for (const demo of grid)
-			assert.equal(demo.cases.length > 0, !platform.startsWith('mp-'), demo.property)
+		for (const demo of grid) assert.ok(demo.cases.length > 0, demo.property)
+		if (platform.startsWith('app-')) {
+			const names = demos.flatMap((demo) => demo.cases.map((sample) => sample.className))
+			assert.ok(names.includes('bg-linear-to-r from-blue-500 to-teal-500'))
+			assert.ok(names.includes('bg-linear-to-r from-blue-500 via-purple-500 to-teal-500'))
+			for (const name of [
+				'shadow-lg/50',
+				'shadow-lg shadow-blue-500/50',
+				'ring-2 ring-blue-500',
+				'inset-shadow-sm',
+				'inset-ring-2 inset-ring-blue-500'
+			])
+				assert.equal(
+					names.includes(name),
+					platform !== 'app-harmony',
+					`${platform}: ${name}`
+				)
+			assert.ok(!names.includes('shadow-lg ring-2 ring-blue-500'))
+		}
+		if (platform.startsWith('mp-')) {
+			for (const demo of demos)
+				assert.equal(
+					demo.support.match(/小程序/g)?.length ?? 0,
+					demo.cases.length ? 1 : 0,
+					`${platform}: ${demo.property} 的预览说明与示例不一致`
+				)
+			const preview = filterConditions(source, createConditionContext(platform), file)
+			assert.match(preview, /const gridPreviewClasses/)
+			assert.match(preview, /v-else-if="demo.kind === 'grid'/)
+			const names = demos.flatMap((demo) => demo.cases.map((sample) => sample.className))
+			for (const name of ['grid', 'grid-cols-3', 'gap-8', 'gap-y-8', 'gap-x-8'])
+				assert.ok(names.includes(name), name)
+			for (const name of ['inline-grid', 'grid-cols-subgrid', 'grid-rows-subgrid'])
+				assert.ok(!names.includes(name), name)
+		}
 		if (platform === 'web') assert.ok(demos.flatMap((demo) => demo.cases).length >= 350)
 		const plugins = uniAppXTailwind({ entry: fixture + 'tailwind.css', utsRenameRetry: false })
 		const classes = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-important-class')
-		const file = fixture + 'pages/css/property.uvue'
-		const result = await classes.transform(await readFile(file, 'utf8'), file)
+		const result = await classes.transform(source, file)
 		const rules = new Map()
 		for (const style of result.code.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
 			postcss.parse(style[1]).walkRules((rule) => {
@@ -483,14 +555,16 @@ test('官方 CSS 目录中的 130 项属性均可导航，示例 class 在六端
 					assert.ok(rule, `${platform}: ${demo.property} 的 ${name} 没有生成 CSS`)
 					rule.walkDecls((decl) => declarations.push(decl))
 				}
-				// 任意属性语法只输出指定属性；普通、变量及任意长度工具类应保留默认样式。
-				if (demo.kind === 'border-width' && !sample.className.startsWith('[')) {
+				// 任意属性只声明宽度，预览需同时补同方向的实线，否则小程序计算宽度为 0。
+				if (demo.kind === 'border-width') {
 					const styleProperty = demo.property.replace(/-width$/, '-style')
 					assert.equal(
 						declarations.find((decl) => decl.prop === styleProperty)?.value,
-						platform === 'web'
-							? 'var(--tw-border-style)'
-							: 'var(--tw-border-style, solid)',
+						sample.className.startsWith('[')
+							? 'solid'
+							: platform === 'web'
+								? 'var(--tw-border-style)'
+								: 'var(--tw-border-style, solid)',
 						`${platform}: ${sample.className} 的 ${styleProperty} 默认样式不正确`
 					)
 				}
@@ -503,8 +577,11 @@ test('官方 CSS 目录中的 130 项属性均可导航，示例 class 在六端
 					'padding-inline': ['padding-left', 'padding-right'],
 					'padding-block': ['padding-top', 'padding-bottom']
 				}
+				const logical =
+					platform === 'web' ||
+					(platform.startsWith('mp-') && sample.value.startsWith('var('))
 				for (const property of expected.flatMap((name) =>
-					platform === 'web' ? [name] : (logicalProperties[name] ?? [name])
+					logical ? [name] : (logicalProperties[name] ?? [name])
 				))
 					assert.ok(
 						declarations.some((decl) => decl.prop === property),
@@ -699,6 +776,26 @@ test('演示工程的全局主题与页面 CSS 可由 HV 或 HX 配套 SDK 编�
 						.map((rule) => [rule.name, rule])
 				)
 				if (Number.parseFloat(version) >= 5.41) {
+					// SDK 可能无警告地丢弃声明，确认示例依赖的原生属性确实进入字节码。
+					for (const name of [
+						'bg-linear-to-r',
+						'via-purple-500',
+						'shadow-2xs',
+						...(platform === 'app-harmony'
+							? []
+							: ['shadow-lg/50', 'inset-shadow-sm', 'ring-4', 'inset-ring-2'])
+					]) {
+						const property =
+							name.startsWith('bg-') || name.startsWith('via-')
+								? 'background-image'
+								: 'box-shadow'
+						assert.ok(
+							nativeRules
+								.get(toSafeClassName(name))
+								?.declarations.some((decl) => decl.propertyName === property),
+							`${platform}: ${name} 未保留原生 ${property}`
+						)
+					}
 					for (const demo of await readCatalog(platform)) {
 						for (const sample of demo.cases) {
 							if (
@@ -746,7 +843,8 @@ test('演示工程的全局主题与页面 CSS 可由 HV 或 HX 配套 SDK 编�
 					['w-3xs', 'width', '160px', 'Width'],
 					['w-2xs', 'width', '200px', 'Width'],
 					['font-sans', 'font-family', 'sans-serif', 'FontFamily'],
-					['shadow-2xs', 'box-shadow', '0 1px rgba(0,0,0,0.05)', 'BoxShadow'],
+					['shadow-2xs', 'box-shadow', '0 1px var(--tw-shadow-color)', 'BoxShadow'],
+					['shadow-2xs', '--tw-shadow-color', 'rgba(0,0,0,0.05)', 'Variable'],
 					...[
 						['t', 'top', 'Top'],
 						['r', 'right', 'Right'],

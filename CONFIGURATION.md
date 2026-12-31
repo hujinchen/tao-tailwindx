@@ -23,7 +23,7 @@ uniAppXTailwind({
 
 以上配置放在 uni-app x 项目根目录，`tailwind.css` 与 `App.uvue` 同级。插件返回的数组可直接放入 Vite 的 `plugins`，无需展开。Node 构建入口只在构建配置中导入。
 
-Tailwind 入口使用 `tao-tailwindx/tailwind.css`，由 `App.uvue` 导入同一个入口；插件只替换匹配 `entry` 的导入，保留其他导入和手写样式。公共 CSS、脚本及 SFC 按当前平台执行条件编译，未启用分支不参与依赖收集。
+Tailwind 入口使用 `tao-tailwindx/tailwind.css`，由 `App.uvue` 导入同一个入口。插件只替换匹配 `entry` 的导入，保留其他导入和手写样式。公共 CSS、脚本及 SFC 按当前平台执行条件编译，未启用分支不参与依赖收集。入口中的相对路径导入支持普通写法和分层写法，例如 `@import './colors.css' layer(theme);`。
 
 ## 配置项
 
@@ -100,6 +100,9 @@ colorVariables: ['--brand', /^--accent-/]
 - 所选变量在每个作用域都必须使用可转换的不透明 hex、rgb 或 oklch 色值；别名或半透明覆盖会报错。
 - 可在未选中的 `--color-*` 映射里引用所选颜色变量；符合条件的别名生成对应通道，保持皮肤切换语义。
 - 例如在 `@theme` 中定义 `--color-brand: var(--brand)` 并选中 `--brand` 后，`@apply bg-brand/50` 也会使用 RGB 通道。直接使用半透明色时，`bg-[#ff000080]/50` 的最终透明度约为 25%。
+- 已选变量的断点和暗色变体（如 `sm:bg-brand/75`、`dark:bg-brand/25`）同样保留透明度。静态命名色可以直接写成 `bg-[red]/50`，非 Web 端生成 `rgba(255,0,0,0.5)`。`currentColor` 等动态值不能静态换算。
+- 小程序支持用百分比变量调整颜色不透明度。例如设置 `--opacity: 30%` 后，`bg-blue-500/(--opacity)` 和 `@apply text-blue-500/(--opacity)` 都会随变量变化。支持嵌套回退和计算，例如 `bg-blue-500/[var(--alpha,var(--opacity,30%))]`、`bg-brand/[calc(var(--opacity)*0.5)]`。
+- 小程序优先使用已配置的 RGB 通道。若入口中用 `.skin { --color-brand: #ffaa00; }` 直接覆盖上面的别名，模板和 `@apply` 都会读取当前的 `--color-brand`。这类混合写法和 `bg-current/50` 需要渲染引擎支持 `color-mix()`。要避免这一依赖，可改为在各个皮肤中引用已配置通道的变量。
 - `-rgb` 后缀用于通道变量，不应作为原始颜色变量再次选择。已有通道保持原样。
 - 根、组件、媒体和皮肤作用域按原声明处理，保留顺序与 `!important`，不使用其他作用域的颜色覆盖当前值。
 
@@ -128,7 +131,7 @@ export const themeValues: Map<string, string> = new Map<string, string>([
 - 只读取列出的原始 CSS，不展开 `@import`，不读取清洗后的值，也不解析别名、颜色或 CSS 级联。
 - 顶层变量归 `light`；直接的 `@media (prefers-color-scheme: light/dark)` 归对应模式，保留原选择器。
 - 后面的输入文件覆盖前面文件中相同模式、选择器和变量的值。
-- 包含变量的复杂媒体查询、`@supports`、嵌套规则、空变量值或缺失文件会报错，不覆盖已有产物。
+- 包含变量的复杂媒体查询、`@supports`、嵌套规则、空变量值或缺失文件会报错，不覆盖已有产物。深色变量应写成 `@media (prefers-color-scheme: dark) { :root { --brand: #eee; } }`，不要将 `@media` 嵌入 `:root`。
 - 配置解析时首次生成，输入变更时刷新；只在内容变化时写入，并创建输出父目录。
 
 Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使用同一解析规则取得变量表。
@@ -143,7 +146,7 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 }
 ```
 
-插件自动建立入口引用，按与模板相同的平台条件读取入口和本地 CSS 导入。`@apply` 展开后保留声明顺序、重要号和动画依赖。注释与字符串中的 `@apply` 不参与处理，其他 SCSS 内容保持原文。
+插件自动建立入口引用，按与模板相同的平台条件读取入口和本地 CSS 导入。`@apply` 展开后保留声明顺序、重要号和动画依赖。支持对应媒体查询的平台可以单独使用 `@apply sm:p-8` 或 `@apply dark:p-7`，无需添加基础工具类。注释与字符串中的 `@apply` 不参与处理，其他 SCSS 内容保持原文。
 
 包含 Sass 变量或插值的动态表达式必须先由 Sass 求值，不能依赖 Tailwind 扫描推导；插件顺序仍须保持在 uni 插件之前。
 
@@ -158,6 +161,50 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 | 动画            | 保留                              | 保留关键帧与动画声明，按目标 SDK 和节点支持范围验收                                          |
 
 `@layer` 会展开，明显非法的 `#...` 占位值会删除；合法任意值继续处理。Tailwind 优化全端关闭，避免改写已适配的声明形式。
+
+### App 组合工具类与换肤
+
+App Vapor 5.41+ 可以在同一个静态类名字符串或同一条 `@apply` 中组合主题色阴影、内外环和线性渐变。插件会把颜色直接写入组合属性，避免 App 多层引用变量时丢色。运行时分别拼接的类名无法保证生成对应的组合规则。
+
+```css
+@theme {
+	--color-linked: var(--brand);
+}
+:root {
+	--brand: #2563eb;
+	--alpha: 30%;
+	--tint: 40%;
+	--pair: 4px 10px;
+}
+.skin {
+	--color-linked: #ffaa00;
+	--alpha: 60%;
+	--tint: 80%;
+	--pair: 0 12px;
+}
+```
+
+在入口 CSS 中加入以上声明，并配置 `colorVariables: ['--brand']`。给父节点增删 `skin`，可以对照以下效果。
+
+- `shadow-lg/(--alpha) shadow-linked/(--tint)` 的第一层阴影从蓝色 12% 变为橙色 48%。单独使用 `inset-shadow-sm/(--alpha)` 时，默认内阴影的不透明度从 30% 变为 60%。
+- `bg-linear-to-r from-linked/50 to-teal-500` 的起始色随皮肤切换，默认色标位置为 0% 和 100%。三色渐变可以加 `via-purple-500`，默认位于 50%。
+- `px-(--pair)` 的左右内边距从 4px、10px 变为 0、12px。App 使用物理方向，不随书写方向互换。
+
+百分比和双值间距从入口及其本地导入的 CSS 静态计算。百分比变量在各处均需写成百分比，双值间距支持 0、px、rpx 和百分比。两个参与乘法的变量请在同一条皮肤规则中声明，缺少的一项按根作用域取值。单独通过行内样式或脚本改写原变量不会同步更新派生值。
+
+App 的盒子阴影仅保留一层，不能同时显示阴影和外环。未指定内外环颜色时使用黑色。HarmonyOS 示例不使用内阴影和扩散半径。独立的 `translate`、`scale` 和 `outline` 属性受目标 SDK 限制，位移和缩放示例使用 `[transform:translateX(24px)]` 等写法。
+
+### 小程序组合工具类
+
+小程序移除 `@property` 前，插件把 Tailwind 为 `--tw-*` 生成的初始值补到缺少回退值的 `var()` 中。例如单独使用 `translate-x-3` 时，另一轴默认为 `0`，再加 `translate-y-2` 仍能覆盖。局部工具类、全局模式和 `@apply` 的处理一致，手写 CSS 不参与这项转换。
+
+- `bg-linear-to-r from-blue-500 to-teal-500` 默认从 0% 渐变到 100%，可用 `from-10%`、`to-90%` 调整色标。
+- `shadow-lg shadow-blue-500/50 ring-2 ring-blue-500` 保留多层阴影、颜色和外环。`shadow-lg/50` 把默认阴影的不透明度设为 50%，搭配 `shadow-[red]`、`shadow-[#f00]` 或 `shadow-[hsl(0_100%_50%)]` 都会得到 50% 不透明度的红色阴影。搭配 `shadow-blue-500/50` 后不透明度为 25%。
+- 阴影尺寸可以使用 `shadow-lg/(--opacity)`。将百分比变量写在阴影颜色上时，例如 `shadow-lg/50 shadow-blue-500/(--opacity)`，两层不透明度相乘需要渲染引擎支持 `color-mix()`。使用主题变量颜色时，按上文配置 `colorVariables`。
+- `backdrop-blur-sm backdrop-brightness-125` 同时保留模糊与亮度。App 仍按单层阴影和当前规则内的背景滤镜处理。
+- 微信和支付宝小程序对 `px`、`py`、`mx`、`my` 的双值和变量保留逻辑属性。例如 `--pair: 4px 10px` 配合 `px-(--pair)`，从左到右时左右内边距分别为 4px 和 10px，从右到左时互换。支付宝会先输出物理方向属性，供不支持逻辑属性的渲染器使用。该回退支持静态双值和单值变量，无法拆分运行时双值变量或随书写方向互换。App 沿用物理方向属性。
+- 微信和支付宝会在公共样式开头用 `[class]` 重置 Tailwind 声明为 `inherits: false` 的 `--tw-*` 变量，避免子节点沿用父级的位移、缩放、边框或阴影。业务主题变量仍可继承。此处理依赖公共样式对节点可见，不提供 `@property` 类型检查。独立变换属性、渐变和滤镜仍需目标渲染引擎支持。
+- 默认 `dark:` 跟随系统配色。使用 `@custom-variant dark (&:where(.dark, .dark *));` 时，小程序将模板和 `@apply` 的深色条件展开为 `.目标类.dark` 和 `.dark .目标类`。这样可通过微信 WXSS 编译，但会比 Web 的 `:where()` 多一个类的优先级。组件隔离仍然生效。`strict` 默认开启时，App 和小程序的 `@apply` 会过滤不支持的嵌套选择器，如 `hover:`，保留同一条指令中的基础样式。
 
 ### Grid 网格布局
 
@@ -184,6 +231,7 @@ Node 构建工具也可从 `tao-tailwindx` 导入 `parseThemeValues(css)`，使�
 App Vapor 5.41+ 按页面可用视口宽度匹配。以上示例默认占一半，达到 640px 后占三分之一，达到 768px 后占四分之一。`@apply w-1/2 sm:w-1/3 md:w-1/4` 也会生成对应的媒体查询。
 
 - App 的宽高查询只支持 `px`，零可省略单位。插件仅在 App Vapor 5.41+ 将 Tailwind 生成的 `rem` 宽度断点及 `container` 对应的最大宽度按 `1rem = 16px` 换算。自定义断点建议统一使用 `px`。Web 和小程序保留原查询。
+- 小程序会将 `container` 和 `@apply` 生成的 `@media` 移到选择器外，并保留前后声明顺序。开发构建无需开启压缩。
 - App Vapor 5.41+ 还可查询方向、宽高比、分辨率和指针能力。查询条件不支持 `var()`、`env()` 和 `calc()`。`hover:` 等伪类选择器仍受 `strict` 限制。旧版、版本未知和非 Vapor App 仅保留明暗配色查询。
 - App 的 `:root` 变量只能随明暗配色切换。按视口覆盖变量请用 `page`。详见 [DCloud 媒体查询说明](https://doc.dcloud.net.cn/uni-app-x/css/common/at-rules.html#media)。
 

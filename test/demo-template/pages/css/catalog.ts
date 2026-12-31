@@ -23,7 +23,7 @@ export const cssDemos: CssDemo[] = [
 		kind: 'align-content',
 		category: '弹性布局',
 		description:
-			'容器有两行且保留交叉轴空余空间。Grid 的 start、end 示例需要 Web 或 App Vapor 5.41+。',
+			'容器有两行且保留交叉轴空余空间。Grid 的 start、end 示例适用于 Web、微信和支付宝小程序、App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'center', className: 'content-center', note: '' },
@@ -32,7 +32,7 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'space-between', className: 'content-between', note: '' },
 			{ value: 'space-around', className: 'content-around', note: '' },
 			{ value: 'stretch', className: 'content-stretch', note: '' },
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'start',
 				className: '[align-content:start]',
@@ -52,14 +52,14 @@ export const cssDemos: CssDemo[] = [
 		kind: 'align-items',
 		category: '弹性布局',
 		description:
-			'stretch 需要不设置交叉轴固定尺寸。Grid 的 start、end 示例需要 Web 或 App Vapor 5.41+。',
+			'stretch 需要不设置交叉轴固定尺寸。Grid 的 start、end 示例适用于 Web、微信和支付宝小程序、App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'center', className: 'items-center', note: '' },
 			{ value: 'flex-start', className: 'items-start', note: '' },
 			{ value: 'flex-end', className: 'items-end', note: '' },
 			{ value: 'stretch', className: 'items-stretch', note: '' },
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'start',
 				className: '[align-items:start]',
@@ -79,7 +79,7 @@ export const cssDemos: CssDemo[] = [
 		kind: 'align-self',
 		category: '弹性布局',
 		description:
-			'观察蓝色子项，stretch 需要不设置交叉轴固定尺寸。Grid 的 start、end 示例需要 Web 或 App Vapor 5.41+。',
+			'观察蓝色子项，stretch 需要不设置交叉轴固定尺寸。Grid 的 start、end 示例适用于 Web、微信和支付宝小程序、App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'auto', className: 'self-auto', note: '' },
@@ -87,7 +87,7 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'flex-start', className: 'self-start', note: '' },
 			{ value: 'flex-end', className: 'self-end', note: '' },
 			{ value: 'stretch', className: 'self-stretch', note: '' },
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'start',
 				className: '[align-self:start]',
@@ -107,7 +107,7 @@ export const cssDemos: CssDemo[] = [
 		kind: 'justify',
 		category: '弹性布局',
 		description:
-			'Flex 中比较三个固定宽度子项之间的空间。Grid 的 start、end、stretch 示例需要 Web 或 App Vapor 5.41+。',
+			'Flex 中比较三个固定宽度子项之间的空间。Grid 的 start、end、stretch 示例适用于 Web、微信和支付宝小程序、App Vapor 5.41+。',
 		support: 'Web / Android / iOS / HarmonyOS',
 		cases: [
 			{ value: 'center', className: 'justify-center', note: '' },
@@ -116,7 +116,7 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'space-between', className: 'justify-between', note: '' },
 			{ value: 'space-around', className: 'justify-around', note: '' },
 			{ value: 'space-evenly', className: 'justify-evenly', note: '' },
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'start',
 				className: '[justify-content:start]',
@@ -260,9 +260,10 @@ export const cssDemos: CssDemo[] = [
 		kind: 'spacing-gap',
 		category: '尺寸与间距',
 		description: '观察换行后两排色块的行列间距。单值同时设置两个方向，双值先行后列。',
-		support: 'Web / App Vapor 5.41+（官方标注 5.33 起支持，HX 5.39 编译有警告）',
+		support:
+			'Web / 微信和支付宝小程序 / App Vapor 5.41+（官方标注 5.33 起支持，HX 5.39 编译有警告）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: '0px', className: 'gap-0', note: '色块紧贴' },
 			{ value: '1px', className: 'gap-px', note: '' },
 			{ value: '8px', className: 'gap-8', note: '' },
@@ -286,9 +287,10 @@ export const cssDemos: CssDemo[] = [
 		kind: 'spacing-gap',
 		category: '尺寸与间距',
 		description: '观察换行后两排色块的行间距。这里使用 Flex 换行，不依赖 Grid。',
-		support: 'Web / App Vapor 5.41+（官方标注 5.33 起支持，HX 5.39 编译有警告）',
+		support:
+			'Web / 微信和支付宝小程序 / App Vapor 5.41+（官方标注 5.33 起支持，HX 5.39 编译有警告）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: '0px', className: 'gap-y-0', note: '色块紧贴' },
 			{ value: '1px', className: 'gap-y-px', note: '' },
 			{ value: '8px', className: 'gap-y-8', note: '' },
@@ -315,9 +317,10 @@ export const cssDemos: CssDemo[] = [
 		kind: 'spacing-gap',
 		category: '尺寸与间距',
 		description: '观察换行后两排色块的列间距。这里使用 Flex 换行，不依赖 Grid。',
-		support: 'Web / App Vapor 5.41+（官方标注 5.32 起支持，HX 5.39 编译有警告）',
+		support:
+			'Web / 微信和支付宝小程序 / App Vapor 5.41+（官方标注 5.32 起支持，HX 5.39 编译有警告）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: '0px', className: 'gap-x-0', note: '色块紧贴' },
 			{ value: '1px', className: 'gap-x-px', note: '' },
 			{ value: '8px', className: 'gap-x-8', note: '' },
@@ -345,9 +348,9 @@ export const cssDemos: CssDemo[] = [
 		category: '网格布局',
 		description:
 			'在网格容器上定义列轨道。观察数字块的宽度和每行可容纳的数量，fr 按比例分配剩余空间。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'repeat(2, minmax(0, 1fr))', className: 'grid-cols-2', note: '2 列等分' },
 			{ value: 'repeat(3, minmax(0, 1fr))', className: 'grid-cols-3', note: '3 列等分' },
 			{
@@ -407,9 +410,9 @@ export const cssDemos: CssDemo[] = [
 		category: '网格布局',
 		description:
 			'在网格容器上定义行轨道。观察数字块的高度和每列可容纳的数量，fr 按比例分配剩余空间。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'repeat(2, minmax(0, 1fr))', className: 'grid-rows-2', note: '2 行等分' },
 			{ value: 'repeat(3, minmax(0, 1fr))', className: 'grid-rows-3', note: '3 行等分' },
 			{
@@ -463,9 +466,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid',
 		category: '网格布局',
 		description: '在九宫格中，1、2 号各跨两格，观察 3 号是否回到前面留下的空位。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'row', className: 'grid-flow-row', note: '按行排列' },
 			{ value: 'column', className: 'grid-flow-col', note: '按列排列' },
 			{ value: 'dense', className: 'grid-flow-dense', note: '默认按行回填' },
@@ -480,9 +483,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid',
 		category: '网格布局',
 		description: '只指定两行，按列填充。每个自动创建的列使用当前尺寸，多个尺寸依次循环。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'auto-cols-auto', note: '' },
 			{ value: 'max-content', className: 'auto-cols-max', note: '按内容尺寸排列' },
 			{ value: 'minmax(0, 1fr)', className: 'auto-cols-fr', note: '平分剩余空间' },
@@ -503,9 +506,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid',
 		category: '网格布局',
 		description: '只指定两列，按行填充。每个自动创建的行使用当前尺寸，多个尺寸依次循环。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'auto-rows-auto', note: '' },
 			{ value: 'max-content', className: 'auto-rows-max', note: '按内容尺寸排列' },
 			{ value: 'minmax(0, 1fr)', className: 'auto-rows-fr', note: '平分剩余空间' },
@@ -527,9 +530,9 @@ export const cssDemos: CssDemo[] = [
 		category: '网格布局',
 		description:
 			'蓝色 2 号指定起止列线，其他项目按顺序填入空格。三列共有四条列线，-1 代表末线。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'col-auto', note: '' },
 			{ value: '2', className: 'col-2', note: '从第 2 条列线开始' },
 			{ value: '-2', className: '-col-2', note: '从倒数第 2 条列线开始' },
@@ -545,9 +548,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid-item',
 		category: '网格布局',
 		description: '观察蓝色 2 号的左边缘。列线从 1 开始，负数从末线倒数。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'col-start-auto', note: '' },
 			{ value: '2', className: 'col-start-2', note: '第 2 条列线' },
 			{ value: '-2', className: '-col-start-2', note: '倒数第 2 条列线' },
@@ -561,9 +564,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid-item',
 		category: '网格布局',
 		description: '观察蓝色 2 号的右边缘。列线从 1 开始，负数从末线倒数。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'col-end-auto', note: '' },
 			{ value: '3', className: 'col-end-3', note: '第 3 条列线' },
 			{ value: '-1', className: '-col-end-1', note: '倒数第 1 条列线' },
@@ -578,9 +581,9 @@ export const cssDemos: CssDemo[] = [
 		category: '网格布局',
 		description:
 			'蓝色 2 号指定起止行线，其他项目按顺序填入空格。三行共有四条行线，-1 代表末线。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'row-auto', note: '' },
 			{ value: '2', className: 'row-2', note: '从第 2 条行线开始' },
 			{ value: '-2', className: '-row-2', note: '从倒数第 2 条行线开始' },
@@ -596,9 +599,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid-item',
 		category: '网格布局',
 		description: '观察蓝色 2 号的上边缘。行线从 1 开始，负数从末线倒数。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'row-start-auto', note: '' },
 			{ value: '2', className: 'row-start-2', note: '第 2 条行线' },
 			{ value: '-2', className: '-row-start-2', note: '倒数第 2 条行线' },
@@ -612,9 +615,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid-item',
 		category: '网格布局',
 		description: '观察蓝色 2 号的下边缘。行线从 1 开始，负数从末线倒数。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'row-end-auto', note: '' },
 			{ value: '3', className: 'row-end-3', note: '第 3 条行线' },
 			{ value: '-1', className: '-row-end-1', note: '倒数第 1 条行线' },
@@ -629,9 +632,9 @@ export const cssDemos: CssDemo[] = [
 		category: '网格布局',
 		description:
 			'grid-row-gap 是 row-gap 的别名。用任意属性写法保留原属性名，观察网格的行间距。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: '0px', className: '[grid-row-gap:0px]', note: '' },
 			{ value: '12px', className: '[grid-row-gap:12px]', note: '' },
 			{ value: '5%', className: '[grid-row-gap:5%]', note: '' },
@@ -646,9 +649,9 @@ export const cssDemos: CssDemo[] = [
 		category: '网格布局',
 		description:
 			'grid-column-gap 是 column-gap 的别名。用任意属性写法保留原属性名，观察网格的列间距。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: '0px', className: '[grid-column-gap:0px]', note: '' },
 			{ value: '12px', className: '[grid-column-gap:12px]', note: '' },
 			{ value: '5%', className: '[grid-column-gap:5%]', note: '' },
@@ -662,9 +665,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid',
 		category: '网格布局',
 		description: '观察每个数字块在各自网格内的水平位置。子项不设置固定宽度，便于比较拉伸效果。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'start', className: 'justify-items-start', note: '' },
 			{ value: 'center', className: 'justify-items-center', note: '' },
 			{ value: 'end', className: 'justify-items-end', note: '' },
@@ -681,20 +684,20 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid-item',
 		category: '网格布局',
 		description: '容器默认靠左，只有蓝色 2 号使用当前对齐方式。auto 继承容器设置。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: 'auto', className: 'justify-self-auto', note: '' },
 			{
 				value: 'start',
 				className: 'justify-self-start',
-				note: 'Web 输出 flex-start，App 转为 start'
+				note: 'Web 和小程序输出 flex-start，App 转为 start'
 			},
 			{ value: 'center', className: 'justify-self-center', note: '' },
 			{
 				value: 'end',
 				className: 'justify-self-end',
-				note: 'Web 输出 flex-end，App 转为 end'
+				note: 'Web 和小程序输出 flex-end，App 转为 end'
 			},
 			{ value: 'stretch', className: 'justify-self-stretch', note: '' },
 			// #endif
@@ -709,9 +712,9 @@ export const cssDemos: CssDemo[] = [
 		kind: 'grid-item',
 		category: '网格布局',
 		description: '蓝色 2 号改变排序值，其余项目都为 0。值越小越靠前，同值保持原来的顺序。',
-		support: 'Web / App Vapor 5.41+（Android、iOS、HarmonyOS）',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.41+（Android、iOS、HarmonyOS）',
 		cases: [
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{ value: '-9999', className: 'order-first', note: '排到最前' },
 			{ value: '-1', className: '-order-1', note: '' },
 			{ value: '0', className: 'order-none', note: '恢复原顺序' },
@@ -762,7 +765,7 @@ export const cssDemos: CssDemo[] = [
 		cases: [
 			{ value: 'flex', className: 'flex', note: '' },
 			{ value: 'none', className: 'hidden', note: '' },
-			// #if WEB || (APP && VUE3_VAPOR && uniVersion >= 5.41)
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'grid',
 				className: 'grid',
@@ -1581,7 +1584,7 @@ export const cssDemos: CssDemo[] = [
 		category: '背景与效果',
 		description:
 			'用 red-500、blue-500 演示命名颜色，色阶可换为 50–950；补充 /透明度、任意值和变量。主题 oklch 在 App 由插件转为 sRGB；文字同时在浅底和深底预览，便于比较。',
-		support: 'Web / Android / iOS / HarmonyOS',
+		support: 'Web / 微信和支付宝小程序 / Android / iOS / HarmonyOS',
 		cases: [
 			{
 				value: 'oklch(63.7% 0.237 25.331)',
@@ -1593,11 +1596,11 @@ export const cssDemos: CssDemo[] = [
 				className: 'text-blue-500',
 				note: '命名颜色；色阶可换为 50–950'
 			},
-			// #ifdef WEB
+			// #if WEB || MP-WEIXIN || MP-ALIPAY
 			{
 				value: 'var(--color-blue-400)',
 				className: 'dark:text-blue-400',
-				note: '系统深色模式下生效；当前示例只在 Web 演示 dark 变体'
+				note: '系统深色模式下生效；示例已在 manifest.json 开启 darkmode'
 			},
 			// #endif
 			{
@@ -1612,12 +1615,14 @@ export const cssDemos: CssDemo[] = [
 				note: '仅 Web；当前 App SDK 未保留继承色关键字'
 			},
 			// #endif
-			// #ifdef WEB
+			// #if WEB || MP-WEIXIN || MP-ALIPAY
 			{
 				value: 'var(--color-red-500)',
 				className: 'md:text-red-500',
 				note: '视口达到默认 md 断点 48rem 后生效，App Vapor 5.41+ 对应 768px'
 			},
+			// #endif
+			// #ifdef WEB
 			{
 				value: 'var(--color-blue-500)',
 				className: '[&]:text-blue-500',
@@ -1706,54 +1711,55 @@ export const cssDemos: CssDemo[] = [
 		title: '线性渐变背景',
 		kind: 'paint',
 		category: '背景与效果',
-		description: '使用 sRGB 颜色的任意值渐变，对应官方支持的 linear-gradient。',
-		support: 'Web / Android / iOS / HarmonyOS',
+		description:
+			'可直接指定渐变值。App Vapor 5.41+、Web、微信和支付宝小程序也可组合方向、颜色和色标位置。',
+		support: 'Web / 微信和支付宝小程序 / Android / iOS / HarmonyOS',
 		cases: [
 			{
 				value: 'var(--demo-gradient)',
 				className: 'bg-(image:--demo-gradient)',
 				note: '图片类型提示，变量值使用已支持的线性渐变'
 			},
-			// #ifdef WEB
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'linear-gradient(to top, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-t from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to top right, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-tr from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to right, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-r from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to bottom right, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-br from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to bottom, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-b from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to bottom left, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-bl from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to left, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-l from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to top left, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-to-tl from-blue-500 to-teal-500',
-				note: '方向 + from/to 色标；App 尚未适配渐变组合变量'
+				note: '方向 + from/to 色标'
 			},
 			{
 				value: 'linear-gradient(to right, var(--color-blue-500), var(--color-purple-500), var(--color-teal-500))',
@@ -1766,6 +1772,8 @@ export const cssDemos: CssDemo[] = [
 					'bg-linear-to-r from-blue-500 from-10% via-purple-500 via-50% to-teal-500 to-90%',
 				note: '色标位置'
 			},
+			// #endif
+			// #ifdef WEB
 			{
 				value: 'linear-gradient(45deg in srgb, var(--color-blue-500), var(--color-teal-500))',
 				className: 'bg-linear-45/srgb from-blue-500 to-teal-500',
@@ -1844,40 +1852,44 @@ export const cssDemos: CssDemo[] = [
 		kind: 'shadow',
 		category: '背景与效果',
 		description:
-			'下方列出 Tailwind 原始值。多层外阴影在 App 上只显示第一层。阴影颜色、透明度及 inset、ring 组合仅在 Web 演示。预览使用不透明底色，避免 iOS 透明背景差异。',
+			'下方列出 Tailwind 原始值。多层外阴影在 App 上只显示第一层。Android 和 iOS 的 Vapor 5.41+ 示例也可预览阴影颜色、内阴影和外环。预览使用不透明底色，避免 iOS 透明背景差异。',
 		support:
-			'Web / Android / iOS / HarmonyOS；HarmonyOS 不支持 inset 和扩散半径；App 尚未适配部分 Tailwind 阴影组合',
+			'Web / 微信和支付宝小程序 / Android / iOS / HarmonyOS；HarmonyOS 不支持 inset 和扩散半径；App 仅预览单层阴影',
 		cases: [
-			// #ifdef WEB
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && !APP-HARMONY && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: '0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5)',
 				className: 'shadow-lg/50',
-				note: '阴影透明度；App 转换未支持相对颜色语法'
+				note: '阴影尺寸上的 /50 将默认阴影透明度设为 50%'
 			},
 			{
 				value: '0 10px 15px -3px color-mix(in oklab, var(--color-blue-500) 50%, transparent), 0 4px 6px -4px color-mix(in oklab, var(--color-blue-500) 50%, transparent)',
 				className: 'shadow-lg shadow-blue-500/50',
-				note: '颜色类须搭配阴影尺寸；App 当前会使用默认阴影色'
+				note: '颜色类须搭配阴影尺寸'
 			},
+			// #endif
+			// #if WEB || MP-WEIXIN || MP-ALIPAY
 			{
 				value: '0 10px 15px -3px var(--accent), 0 4px 6px -4px var(--accent)',
 				className: 'shadow-lg shadow-(color:--accent)',
-				note: '阴影颜色变量；App 当前会使用默认阴影色'
+				note: '阴影颜色变量'
 			},
+			// #endif
+			// #if WEB || MP-WEIXIN || MP-ALIPAY || (APP && !APP-HARMONY && VUE3_VAPOR && uniVersion >= 5.41)
 			{
 				value: 'inset 0 1px rgb(0 0 0 / 0.05)',
 				className: 'inset-shadow-2xs',
-				note: 'App 尚未适配阴影组合变量；HarmonyOS 不支持 inset'
+				note: 'HarmonyOS 不支持 inset'
 			},
 			{
 				value: 'inset 0 1px 1px rgb(0 0 0 / 0.05)',
 				className: 'inset-shadow-xs',
-				note: 'App 尚未适配阴影组合变量；HarmonyOS 不支持 inset'
+				note: 'HarmonyOS 不支持 inset'
 			},
 			{
 				value: 'inset 0 2px 4px rgb(0 0 0 / 0.05)',
 				className: 'inset-shadow-sm',
-				note: 'App 尚未适配阴影组合变量；HarmonyOS 不支持 inset'
+				note: 'HarmonyOS 不支持 inset'
 			},
 			{
 				value: 'inset 0 2px 4px color-mix(in oklab, var(--color-blue-500) 50%, transparent)',
@@ -1888,7 +1900,7 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: '0 0 0 2px var(--color-blue-500)',
 				className: 'ring-2 ring-blue-500',
-				note: 'ring 通过 box-shadow 实现，不占用边框空间；App 尚未适配组合变量'
+				note: 'ring 通过 box-shadow 实现，不占用边框空间'
 			},
 			{
 				value: '0 0 0 4px color-mix(in oklab, var(--color-blue-500) 50%, transparent)',
@@ -1898,8 +1910,10 @@ export const cssDemos: CssDemo[] = [
 			{
 				value: 'inset 0 0 0 2px var(--color-blue-500)',
 				className: 'inset-ring-2 inset-ring-blue-500',
-				note: '内环；App 尚未适配组合变量'
+				note: '内环'
 			},
+			// #endif
+			// #if WEB || MP-WEIXIN || MP-ALIPAY
 			{
 				value: '0 0 0 2px var(--color-blue-500), 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)',
 				className: 'shadow-lg ring-2 ring-blue-500',
@@ -1968,7 +1982,7 @@ export const cssDemos: CssDemo[] = [
 		category: '背景与效果',
 		description:
 			'半透明覆盖层后方放置彩色文字与色块，便于观察 blur。不对演示元素设置 flatten。',
-		support: 'Web / App Vapor 5.25+；部分值存在端差异',
+		support: 'Web / 微信和支付宝小程序 / App Vapor 5.25+；部分值存在端差异',
 		cases: [
 			{ value: 'blur(4px)', className: 'backdrop-blur-xs', note: '命名背景模糊' },
 			{ value: 'blur(8px)', className: 'backdrop-blur-sm', note: '命名背景模糊' },
@@ -1977,6 +1991,13 @@ export const cssDemos: CssDemo[] = [
 			{ value: 'blur(24px)', className: 'backdrop-blur-xl', note: '命名背景模糊' },
 			{ value: 'blur(40px)', className: 'backdrop-blur-2xl', note: '命名背景模糊' },
 			{ value: 'blur(64px)', className: 'backdrop-blur-3xl', note: '命名背景模糊' },
+			// #if WEB || MP-WEIXIN || MP-ALIPAY
+			{
+				value: 'blur(8px) brightness(125%)',
+				className: 'backdrop-blur-sm backdrop-brightness-125',
+				note: '模糊和亮度同时生效'
+			},
+			// #endif
 			// #ifdef WEB
 			{
 				value: 'blur(0)',
@@ -2107,9 +2128,9 @@ export const cssDemos: CssDemo[] = [
 			{ value: '1px', className: 'border-1', note: '' },
 			{ value: '4px', className: 'border-4', note: '' },
 			{ value: '8px', className: 'border-8', note: '' },
-			{ value: 'thin', className: '[border-width:thin]', note: '' },
-			{ value: 'medium', className: '[border-width:medium]', note: '' },
-			{ value: 'thick', className: '[border-width:thick]', note: '' },
+			{ value: 'thin', className: '[border-width:thin] border-solid', note: '' },
+			{ value: 'medium', className: '[border-width:medium] border-solid', note: '' },
+			{ value: 'thick', className: '[border-width:thick] border-solid', note: '' },
 			{ value: '12rpx', className: 'border-[length:12rpx]', note: '' }
 		]
 	},
@@ -2192,9 +2213,21 @@ export const cssDemos: CssDemo[] = [
 			{ value: '1px', className: 'border-t-1', note: '' },
 			{ value: '4px', className: 'border-t-4', note: '' },
 			{ value: '8px', className: 'border-t-8', note: '' },
-			{ value: 'thin', className: '[border-top-width:thin]', note: '' },
-			{ value: 'medium', className: '[border-top-width:medium]', note: '' },
-			{ value: 'thick', className: '[border-top-width:thick]', note: '' },
+			{
+				value: 'thin',
+				className: '[border-top-width:thin] [border-top-style:solid]',
+				note: ''
+			},
+			{
+				value: 'medium',
+				className: '[border-top-width:medium] [border-top-style:solid]',
+				note: ''
+			},
+			{
+				value: 'thick',
+				className: '[border-top-width:thick] [border-top-style:solid]',
+				note: ''
+			},
 			{ value: '12rpx', className: 'border-t-[length:12rpx]', note: '' }
 		]
 	},
@@ -2285,9 +2318,21 @@ export const cssDemos: CssDemo[] = [
 			{ value: '1px', className: 'border-r-1', note: '' },
 			{ value: '4px', className: 'border-r-4', note: '' },
 			{ value: '8px', className: 'border-r-8', note: '' },
-			{ value: 'thin', className: '[border-right-width:thin]', note: '' },
-			{ value: 'medium', className: '[border-right-width:medium]', note: '' },
-			{ value: 'thick', className: '[border-right-width:thick]', note: '' },
+			{
+				value: 'thin',
+				className: '[border-right-width:thin] [border-right-style:solid]',
+				note: ''
+			},
+			{
+				value: 'medium',
+				className: '[border-right-width:medium] [border-right-style:solid]',
+				note: ''
+			},
+			{
+				value: 'thick',
+				className: '[border-right-width:thick] [border-right-style:solid]',
+				note: ''
+			},
 			{ value: '12rpx', className: 'border-r-[length:12rpx]', note: '' }
 		]
 	},
@@ -2382,9 +2427,21 @@ export const cssDemos: CssDemo[] = [
 			{ value: '1px', className: 'border-b-1', note: '' },
 			{ value: '4px', className: 'border-b-4', note: '' },
 			{ value: '8px', className: 'border-b-8', note: '' },
-			{ value: 'thin', className: '[border-bottom-width:thin]', note: '' },
-			{ value: 'medium', className: '[border-bottom-width:medium]', note: '' },
-			{ value: 'thick', className: '[border-bottom-width:thick]', note: '' },
+			{
+				value: 'thin',
+				className: '[border-bottom-width:thin] [border-bottom-style:solid]',
+				note: ''
+			},
+			{
+				value: 'medium',
+				className: '[border-bottom-width:medium] [border-bottom-style:solid]',
+				note: ''
+			},
+			{
+				value: 'thick',
+				className: '[border-bottom-width:thick] [border-bottom-style:solid]',
+				note: ''
+			},
 			{ value: '12rpx', className: 'border-b-[length:12rpx]', note: '' }
 		]
 	},
@@ -2475,9 +2532,21 @@ export const cssDemos: CssDemo[] = [
 			{ value: '1px', className: 'border-l-1', note: '' },
 			{ value: '4px', className: 'border-l-4', note: '' },
 			{ value: '8px', className: 'border-l-8', note: '' },
-			{ value: 'thin', className: '[border-left-width:thin]', note: '' },
-			{ value: 'medium', className: '[border-left-width:medium]', note: '' },
-			{ value: 'thick', className: '[border-left-width:thick]', note: '' },
+			{
+				value: 'thin',
+				className: '[border-left-width:thin] [border-left-style:solid]',
+				note: ''
+			},
+			{
+				value: 'medium',
+				className: '[border-left-width:medium] [border-left-style:solid]',
+				note: ''
+			},
+			{
+				value: 'thick',
+				className: '[border-left-width:thick] [border-left-style:solid]',
+				note: ''
+			},
 			{ value: '12rpx', className: 'border-l-[length:12rpx]', note: '' }
 		]
 	},
@@ -3854,3 +3923,10 @@ export const cssDemos: CssDemo[] = [
 		]
 	}
 ]
+
+// #if MP-WEIXIN || MP-ALIPAY
+for (const demo of cssDemos) {
+	if (demo.cases.length > 0 && !demo.support.includes('小程序'))
+		demo.support += '。微信和支付宝小程序可预览。'
+}
+// #endif

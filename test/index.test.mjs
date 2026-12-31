@@ -1074,18 +1074,33 @@ test('保持 uni 样式占位符不变', async () => {
 	assert.equal(result, null)
 })
 
-test('为 App 样式注入 Tailwind 主题导入', async () => {
-	const plugins = uniAppXTailwind({
-		entry: hostFile('tailwind.css')
+test('为 App 样式注入 Tailwind 主题导入，根选择器跟随编译器版本', async (t) => {
+	const previous = process.env
+	t.after(() => {
+		process.env = previous
 	})
-	const appPlugin = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-app-style')
-	const result = await appPlugin.transform(
-		"@import './tailwind.css';",
-		`${hostFile('App.uvue')}?vue&type=style&index=0&lang.css`
-	)
-
-	assert.doesNotMatch(result.code, /@import ['"]tailwindcss\/theme\.css['"];/)
-	assert.match(result.code, /page\s*\{/)
+	for (const [version, selector] of [
+		['', 'page'],
+		['5.39', 'page'],
+		['5.41', ':root']
+	]) {
+		process.env = {
+			...previous,
+			UNI_PLATFORM: 'app-android',
+			UNI_COMPILER_VERSION: version,
+			UNI_APP_X_DOM2: 'true'
+		}
+		const plugins = uniAppXTailwind({ entry: hostFile('tailwind.css') })
+		const appPlugin = plugins.find((plugin) => plugin.name === 'uniappx-tailwind-app-style')
+		const result = await appPlugin.transform(
+			"@import './tailwind.css';",
+			`${hostFile('App.uvue')}?vue&type=style&index=0&lang.css`
+		)
+		assert.doesNotMatch(result.code, /@import ['"]tailwindcss\/theme\.css['"];/)
+		const root = postcss.parse(result.code)
+		const brand = root.nodes.find((rule) => rule.nodes?.some((node) => node.prop === '--brand'))
+		assert.equal(brand?.selector, selector)
+	}
 })
 
 test('已扫描源码类名变化时更新 App 样式模块', async () => {
